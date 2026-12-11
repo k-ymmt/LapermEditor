@@ -61,6 +61,13 @@ final class ImagePreviewController {
         update(references: current)
     }
 
+    /// 失敗した画像だけを読み直す(issue #7)。読めた画像と読み込み中の画像には触れない。読み直すものがあれば true。
+    func retryFailedLoads() -> Bool {
+        let failed = states.filter { $0.value == .failed }.map(\.key)
+        for destination in failed { startLoad(destination: destination) }
+        return !failed.isEmpty
+    }
+
     func state(for reference: ImageReference) -> State? {
         states[reference.destination]
     }

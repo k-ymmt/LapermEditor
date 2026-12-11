@@ -485,4 +485,33 @@ private func layoutViewport(_ textView: MarkdownTextView) {
     }
     #expect(frames[0] == frames[1])
 }
+
+/// issue #7: 読めなかったカードの画像だけを読み直す。ページの情報は取り直さない。
+@MainActor @Test func retryReloadsAFailedCardImageWithoutRefetchingThePage() async throws {
+    let imageURL = try #require(URL(string: "https://a.example/og.png"))
+    let provider = StubLinkPreviewProvider(previews: [sampleURL.absoluteString: LinkPreview(title: "A", imageURL: imageURL)])
+    let loader = MockImageLoader()
+    let store = LinkPreviewStore()
+    store.provider = provider
+    store.imageLoader = loader
+    store.allowsRemoteImages = true
+    store.update(destinations: [sampleURL.absoluteString])
+    await settle { store.preview(for: sampleURL.absoluteString) != nil }
+    #expect(store.image(for: imageURL) == nil)
+    try await waitUntil { loader.pending.count == 1 }
+    loader.finishAll(with: .failure(ImageLoadError.decodingFailed))
+    try await waitUntil { store.images[imageURL] == .failed }
+
+    var changed: [Set<String>] = []
+    store.onChange = { changed.append($0) }
+    store.retryFailedImages()
+    #expect(changed == [[sampleURL.absoluteString]])
+    #expect(store.image(for: imageURL) == nil)
+    try await waitUntil { loader.pending.count == 1 }
+    loader.finishAll(with: .success(NSImage(size: NSSize(width: 10, height: 10))))
+    try await waitUntil { store.image(for: imageURL) != nil }
+    #expect(provider.requested.count == 1)
+    store.retryFailedImages()
+    #expect(loader.loadCount == 2)
+}
 #endif

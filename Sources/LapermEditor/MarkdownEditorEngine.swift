@@ -1050,6 +1050,12 @@ final class MarkdownEditorEngine: NSObject {
         }
     }
 
+    /// 読み込みに失敗した画像(本文のプレビューと Link Preview のカードの画像)を読み直す(issue #7)。
+    func retryFailedImages() {
+        if imagePreviewController.retryFailedLoads() { imagePreviewController.onStateChange?() }
+        linkPreviewStore.retryFailedImages()
+    }
+
     /// 画像プレビューの状態を最新プランに同期し、スペーシングを適用する。
     /// バックグラウンドパース経路ではパース完了(onBackgroundFlushApplied)後に呼ばれる。
     func updateImagePreviews() {

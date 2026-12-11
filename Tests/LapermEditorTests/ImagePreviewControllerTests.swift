@@ -410,4 +410,38 @@ func waitUntil(_ condition: () -> Bool) async throws {
     #expect(ImagePreviewController.logDescription(of: error) == "NSURLErrorDomain -1009")
     #expect(!ImagePreviewController.logDescription(of: ImageLoadError.decodingFailed).isEmpty)
 }
+
+/// issue #7: 失敗した画像だけが読み直され、読めた画像は読み込まれない。
+@Test @MainActor func retryReloadsOnlyTheFailedImages() async throws {
+    let loader = MockImageLoader()
+    let textView = MarkdownTextView()
+    let proxy = MarkdownEditorProxy()
+    proxy.textView = textView
+    textView.imageLoader = loader
+    textView.imagePreviewOptions = ImagePreviewOptions(baseURL: URL(filePath: "/docs/"))
+    textView.string = "![](a.png)\n\n![](b.png)"
+    textView.highlightAll()
+    let controller = textView.imagePreviewController
+    try await waitUntil { loader.pending.count == 2 }
+    let image = NSImage(size: NSSize(width: 10, height: 10))
+    for entry in loader.pending {
+        entry.continuation.resume(with: entry.url.lastPathComponent == "a.png" ? .success(image) : .failure(ImageLoadError.decodingFailed))
+    }
+    loader.pending = []
+    let (a, b) = (controller.references[0], controller.references[1])
+    try await waitUntil { controller.state(for: a) == .loaded(image) && controller.state(for: b) == .failed }
+
+    proxy.retryFailedImages()
+    #expect(controller.state(for: a) == .loaded(image))
+    #expect(controller.state(for: b) == .loading)
+    // 予約の高さも読み込み中のものに戻る
+    let spacing = textView.textStorage?.attribute(ImagePreviewController.spacingAttribute, at: 12, effectiveRange: nil) as? CGFloat
+    #expect(spacing == ImagePreviewController.loadingHeight + ImagePreviewController.padding)
+    try await waitUntil { loader.pending.count == 1 }
+    #expect(loader.pending.first?.url.lastPathComponent == "b.png")
+    loader.finishAll(with: .success(image))
+    try await waitUntil { controller.state(for: b) == .loaded(image) }
+    proxy.retryFailedImages()
+    #expect(loader.loadCount == 3)
+}
 #endif

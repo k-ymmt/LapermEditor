@@ -170,6 +170,10 @@ public final class MarkdownTextView: NSTextView {
         set { engine.imageLoader = newValue }
     }
 
+    /// 読み込みに失敗した画像だけを読み直す。画像が後から届いた(同期、接続の回復)ときにホストが呼ぶ。読めている画像は
+    /// そのまま残る。
+    public func retryFailedImages() { engine.retryFailedImages() }
+
     /// Link Preview(Laperm ADR 0046)のページの情報の取得元。nil(既定)なら機能は無効。差し替えると全部取り直す。
     public var linkPreviewProvider: (any LinkPreviewProvider)? {
         get { engine.linkPreviewProvider }

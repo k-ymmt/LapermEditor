@@ -122,6 +122,19 @@ final class LinkPreviewStore {
         onChange?([])
     }
 
+    /// 読めなかったカードの画像だけを読み直す(issue #7)。次にカードを描くときに読み始める。ページの情報は取り直さない。
+    func retryFailedImages() {
+        let failed = images.filter { $0.value == .failed }.map(\.key)
+        guard !failed.isEmpty else { return }
+        var affected: Set<String> = []
+        for url in failed {
+            images[url] = nil
+            affected.formUnion(destinations(usingImage: url))
+        }
+        // 空の集合は「全部」の意味なので、使うカードが無ければ知らせない
+        if !affected.isEmpty { onChange?(affected) }
+    }
+
     private func startLoad(destination: String) {
         guard let provider, let url = URL(string: destination) else {
             states[destination] = .unavailable
