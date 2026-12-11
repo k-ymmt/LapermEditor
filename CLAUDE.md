@@ -5,6 +5,14 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
 ## Platforms
 
 - `LapermCore` (parser / highlight model, Foundation-only) supports macOS 27+ and iOS 27+.
+- `LapermWeb` (Foundation-only, public): `BoundedDownload` (size cap counted while receiving, `accept` on the headers,
+  `followRedirect` per redirect: a refused one arrives at `accept` as the 3xx response), `PrivateAddressRule` (host names only,
+  no DNS), `HTMLTextDecoder`, `BrowserUserAgent`. App extensions use it without pulling in the editor, so it depends on
+  nothing in this package. `LapermEditor`'s `RemoteImageFetcher` is built on `BoundedDownload`.
+- `LapermLinkPreview` (optional product, depends on `LapermEditor` + `LapermWeb`): `LinkPreviewService` is the standard
+  `LinkPreviewProvider` (Laperm ADR 0046: `<head>` scanner, one request per URL, disk cache in the directory the host names).
+  Only the service and `LinkPreviewFetchPolicy` are public. `LapermEditor` must not depend on it: the editor has no default
+  provider, so an app that does not link this product never requests a page.
 - `LapermEditor` (UI layer) supports macOS 27+ (AppKit) and iOS 27+ (UIKit).
   - `Sources/LapermEditor/*.swift`: shared code. `MarkdownEditorEngine` holds the highlight / folding /
     image-preview logic and talks to the view through the `MarkdownEditorHost` protocol.

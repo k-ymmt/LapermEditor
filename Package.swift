@@ -11,6 +11,8 @@ let package = Package(
     products: [
         .library(name: "LapermEditor", targets: ["LapermEditor"]),
         .library(name: "LapermCore", targets: ["LapermCore"]),
+        .library(name: "LapermLinkPreview", targets: ["LapermLinkPreview"]),
+        .library(name: "LapermWeb", targets: ["LapermWeb"]),
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.8.0"),
@@ -27,8 +29,23 @@ let package = Package(
         ),
         .target(
             name: "LapermEditor",
-            dependencies: ["LapermCore"],
+            dependencies: ["LapermCore", "LapermWeb"],
             resources: [.process("Resources")],
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+            ],
+        ),
+        // Web から取りにいくときの共通の規則。Foundation のみ(エディタを使わない App Extension からも使える)。
+        .target(
+            name: "LapermWeb",
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+            ],
+        ),
+        // 標準の `LinkPreviewProvider`(ページを取りにいく)。使うアプリだけが依存する。
+        .target(
+            name: "LapermLinkPreview",
+            dependencies: ["LapermEditor", "LapermWeb"],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ],
@@ -43,6 +60,20 @@ let package = Package(
         .testTarget(
             name: "LapermEditorTests",
             dependencies: ["LapermEditor"],
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+            ],
+        ),
+        .testTarget(
+            name: "LapermWebTests",
+            dependencies: ["LapermWeb"],
+            swiftSettings: [
+                .enableUpcomingFeature("ApproachableConcurrency"),
+            ],
+        ),
+        .testTarget(
+            name: "LapermLinkPreviewTests",
+            dependencies: ["LapermLinkPreview"],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ],

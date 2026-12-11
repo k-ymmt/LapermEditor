@@ -41,12 +41,14 @@ targets: [
 ]
 ```
 
-Two library products are available:
+Four library products are available:
 
 | Product | Contents |
 | --- | --- |
 | `LapermEditor` | SwiftUI `MarkdownEditorView`, `MarkdownTextView` (NSTextView / UITextView), gutter, overlays |
 | `LapermCore` | Foundation-only parser, highlight model, folding state, editing assistant |
+| `LapermLinkPreview` | `LinkPreviewService`, a ready-made `LinkPreviewProvider` that fetches and caches the pages (optional) |
+| `LapermWeb` | Foundation-only rules for fetching from the web: size-capped download, private-address rule, HTML text decoding |
 
 ## Usage
 
@@ -88,6 +90,38 @@ wraps onto a second line, for example).
 document, and the editor inserts `![](path)` (one per line, one undo). Without a store, images are not
 accepted. `.onDropItems(ofTypes:) { data in ... }` turns drops of the host's own pasteboard types into text
 at the drop point.
+
+### Link previews
+
+With Live Preview on, a line that is only a bare URL becomes a card once a `LinkPreviewProvider` answers for it.
+The editor itself never fetches a page: without a provider the feature is off. `LapermLinkPreview` has a standard one.
+
+```swift
+import LapermLinkPreview
+
+// Keep one for the whole app (it shares requests and the cache between editors).
+let linkPreviews = LinkPreviewService(
+    cacheDirectory: .cachesDirectory.appending(path: "com.example.MyApp/LinkPreviews", directoryHint: .isDirectory))
+
+MarkdownEditorView(text: $text)
+    .livePreviewEnabled(true)
+    .linkPreviewProvider(linkPreviews)
+```
+
+It reads only the `<head>` of `http(s)` HTML pages (512 KB, 10 seconds, four at a time, no cookies, a browser-like
+User-Agent), and sends nothing to localhost or private addresses, redirect targets included. The rule looks at host
+names only, not at what they resolve to. Pages are cached for 7 days, failures for an hour in memory.
+`LinkPreviewFetchPolicy` changes the timeout, the size cap and the User-Agent.
+
+The card's image is loaded by the editor's `ImageLoader`. To keep images away from private addresses as well:
+
+```swift
+import LapermWeb
+
+DefaultImageLoader(remoteImageOptions: RemoteImageOptions { url in
+    url.host().map { !PrivateAddressRule.isPrivate(host: $0) } ?? false
+})
+```
 
 On iOS, `.keyboardAccessory { ... }` puts a SwiftUI view above the keyboard, and
 `.adjustsContentInsetForKeyboard(false)` hands keyboard avoidance back to SwiftUI (drop the

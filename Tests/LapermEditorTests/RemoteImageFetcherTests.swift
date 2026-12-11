@@ -23,7 +23,8 @@ private final class StubProtocol: URLProtocol {
         case "/redirect":
             let target = URL(string: url.query()!)!
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: target), redirectResponse: respond(302, ["Location": target.absoluteString]))
-            return
+            // 追わないときは、本物のサーバと同じく 3xx の応答そのものが最終の応答として届く(追うときは捨てられる)
+            client?.urlProtocol(self, didReceive: respond(302, ["Location": target.absoluteString]), cacheStoragePolicy: .notAllowed)
         case "/declared":
             client?.urlProtocol(self, didReceive: respond(200, ["Content-Length": "1000000"]), cacheStoragePolicy: .notAllowed)
         case "/chunked":
