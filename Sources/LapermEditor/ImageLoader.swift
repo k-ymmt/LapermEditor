@@ -50,7 +50,11 @@ public final class DefaultImageLoader: ImageLoader {
     private let cache = NSCache<NSURL, PlatformImage>()
     private let fetcher: RemoteImageFetcher
 
-    public init(remoteImageOptions: RemoteImageOptions = RemoteImageOptions()) {
+    public convenience init() {
+        self.init(remoteImageOptions: RemoteImageOptions())
+    }
+
+    public init(remoteImageOptions: RemoteImageOptions) {
         fetcher = RemoteImageFetcher(options: remoteImageOptions)
         cache.totalCostLimit = Self.cacheCostLimit
     }
@@ -92,7 +96,10 @@ public final class DefaultImageLoader: ImageLoader {
             ]
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-            else { throw ImageLoadError.decodingFailed }
+            else {
+                if !url.isFileURL { fetcher.discardCachedResponse(for: url) }
+                throw ImageLoadError.decodingFailed
+            }
             return image
         }.value
     }

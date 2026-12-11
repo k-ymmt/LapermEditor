@@ -38,6 +38,7 @@ public final class MarkdownEditorProxy {
     public func refreshWikiLinkResolution() { textView?.refreshWikiLinkResolution() }
 
     /// 読み込みに失敗した画像だけを読み直す(画像が同期で後から届いた、接続が戻った)。読めている画像には触れない。
+    /// 解決できなかった埋め込み `![[image.png]]` は失敗ではなく Unresolved なので、`refreshWikiLinkResolution()` で解決し直す。
     /// ビュー未接続なら何もしない。
     public func retryFailedImages() { textView?.retryFailedImages() }
 

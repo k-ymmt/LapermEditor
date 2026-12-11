@@ -132,4 +132,15 @@ private func textLineBottom(of textView: MarkdownTextView, at location: Int) -> 
     let usage = try #require(textView.textLayoutManager).usageBoundsForTextContainer
     #expect(entry.frame.maxY <= usage.maxY + textView.textContainerOrigin.y)
 }
+
+/// 右から左の段落でも、最後の改行があるときの画像は使える幅に収まる(行の左端ではなくコンテナの左端から置く)。
+@Test @MainActor func imagePreviewOfARightToLeftLineBeforeTheTrailingNewlineFitsTheWidth() throws {
+    let (textView, loc) = try layoutTextView(string: "שלום ![sample](sample.png)\n")
+    textView.imagePreviewController.setStateForTesting(.loaded(NSImage(size: NSSize(width: 2000, height: 100))), destination: "sample.png")
+    textView.highlightAll()
+    textView.textLayoutManager?.ensureLayout(for: textView.textLayoutManager!.documentRange)
+    textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
+    let entry = try #require(textView.debugImageEntries.first { $0.reference.range.location == loc })
+    #expect(entry.frame.maxX <= textView.textContainerOrigin.x + textView.textContainer!.size.width + 0.5)
+}
 #endif

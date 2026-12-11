@@ -73,11 +73,36 @@ private func makeStubPNG() -> Data {
     #expect(!StubProtocol.requested.withLock { $0.contains(secret) }, "the refused address never receives a request")
 }
 
-@Test @MainActor func aCancelledFetchEnds() async throws {
-    let loader = makeLoader()
-    let task = Task { try await loader.loadImage(for: URL(string: "https://img.example/a.png")!) }
-    task.cancel()
-    await #expect(throws: (any Error).self) { try await task.value }
+/// 取り消しの完了が待ち始めるより先に届いても、取得は必ず終わる(競合なので何度も試す)。
+@Test(.timeLimit(.minutes(1))) @MainActor func aCancelledFetchAlwaysEnds() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubProtocol.self]
+    let fetcher = RemoteImageFetcher(options: RemoteImageOptions(sessionConfiguration: configuration))
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<500 {
+            group.addTask {
+                let task = Task.detached { try await fetcher.data(from: URL(string: "https://img.example/a.png")!) }
+                task.cancel()
+                _ = await task.result
+            }
+        }
+    }
+}
+
+/// 画像として読めなかった応答は URL キャッシュに残さない: 読み直しが同じ壊れた応答を受け取らない。
+@Test @MainActor func aResponseThatDoesNotDecodeIsDroppedFromTheURLCache() async throws {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [StubProtocol.self]
+    let cache = URLCache(memoryCapacity: 1_000_000, diskCapacity: 0)
+    configuration.urlCache = cache
+    let url = URL(string: "https://img.example/chunked")!
+    cache.storeCachedResponse(
+        CachedURLResponse(response: URLResponse(url: url, mimeType: "image/png", expectedContentLength: 3, textEncodingName: nil), data: Data([1, 2, 3])),
+        for: URLRequest(url: url))
+    #expect(cache.cachedResponse(for: URLRequest(url: url)) != nil)
+    let loader = DefaultImageLoader(remoteImageOptions: RemoteImageOptions(sessionConfiguration: configuration))
+    await #expect(throws: ImageLoadError.decodingFailed) { try await loader.loadImage(for: url) }
+    #expect(cache.cachedResponse(for: URLRequest(url: url)) == nil)
 }
 
 @Test func theDefaultSessionCarriesNoCookiesOrCredentials() {

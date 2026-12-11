@@ -1136,17 +1136,18 @@ final class MarkdownEditorEngine: NSObject {
             .sorted { $0.range.location < $1.range.location }
         guard !paragraphReferences.isEmpty else { return [] }
         // 引用の段落は本文がインデントぶん右から始まるので、画像もその幅に収める(予約高さと同じ幅)
-        let width = host.imageContainerWidth
-            - fragmentProvider.paragraphIndent(forParagraph: NSRange(location: start, length: max(0, end - start)))
+        let indent = fragmentProvider.paragraphIndent(forParagraph: NSRange(location: start, length: max(0, end - start)))
+        let width = host.imageContainerWidth - indent
         let sizes = paragraphReferences.map {
             imagePreviewController.displaySize(for: $0, containerWidth: width)
         }
         let origin = host.editorTextContainerOrigin
         // テキスト行群の下端(フラグメント原点からの相対値)。予約領域はここから下に伸びる。
         let textLinesBottom = Self.reservationTop(of: fragment)
-        // 本文の左端。引用のインデントはふつうフラグメントの x に入るが、インデントの無い追加行(最後の空行)が付くとフラグメントは
-        // コンテナの左端から始まり、インデントは行の x に入る
-        let textLeading = fragment.textLineFragments.first?.typographicBounds.minX ?? 0
+        // 引用のインデントはふつうフラグメントの x に入るが、インデントの無い追加行(最後の空行)が付くとフラグメントはコンテナの
+        // 左端から始まるので足す
+        let hasExtraLine = (fragment as? ReservingTextLayoutFragment)?.trailingExtraLineFragment != nil
+        let textLeading = hasExtraLine ? indent : 0
         let items = ImagePreviewLayout.itemFrames(
             references: paragraphReferences,
             sizes: sizes,

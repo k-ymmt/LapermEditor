@@ -68,6 +68,7 @@ private func outline(for text: String) -> [OutlineItem] {
     let text = "# One\n## Two *words*\n# Cafe\u{301}\n## two words\n"
     let outline = OutlineBuilder.build(from: MarkdownParser().highlightPlan(for: text), text: text)
     #expect(outline.first(named: "TWO  `words` ")?.headingLocation == 6, "the first match in document order")
+    #expect(outline.first(named: "Two words")?.title == "two words", "an exact name wins over one with markers")
     #expect(outline.first(named: "caf\u{E9}")?.title == "Cafe\u{301}")
     #expect(outline.first(named: "missing") == nil)
     #expect(outline.first(named: " * ") == nil)

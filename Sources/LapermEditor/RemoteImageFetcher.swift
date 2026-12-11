@@ -9,6 +9,7 @@ public struct RemoteImageOptions: Sendable {
     /// `ImageLoadError.requestNotAllowed`(例: プライベートなアドレスへは行かない)。任意のスレッドで呼ばれる。
     public var allowsRequest: @Sendable (URL) -> Bool
     /// 使うセッションの設定。nil(既定)なら、Cookie も認証情報も持たず、URL キャッシュは共有のものを使う設定。
+    /// バックグラウンドの設定(`background(withIdentifier:)`)は使えない。
     public var sessionConfiguration: URLSessionConfiguration?
 
     public init(
@@ -71,12 +72,19 @@ final class RemoteImageFetcher: Sendable {
         }
     }
 
+    /// 画像として読めなかった応答を URL キャッシュから捨てる(残すと、読み直しても同じ壊れた応答や 404 のページが返る)。
+    func discardCachedResponse(for url: URL) {
+        session.configuration.urlCache?.removeCachedResponse(for: URLRequest(url: url))
+    }
+
     private final class Receiver: NSObject, URLSessionDataDelegate {
         private struct State {
             var data = Data()
             /// こちらから打ち切った理由(タスクの「取り消された」より優先して返す)。
             var failure: ImageLoadError?
             var continuation: CheckedContinuation<Data, any Error>?
+            /// 完了した結果。取り消しの完了は `start` より先に届くことがあるので、待つ側が来るまで取っておく。
+            var result: Result<Data, any Error>?
         }
 
         private let options: RemoteImageOptions
@@ -87,9 +95,15 @@ final class RemoteImageFetcher: Sendable {
         }
 
         func start(_ task: URLSessionDataTask, continuation: CheckedContinuation<Data, any Error>) {
-            // 完了は resume の後にしか届かないので、先に預ける(取り消し済みの Task でも、resume すると取り消しのエラーで完了する)
-            state.withLock { $0.continuation = continuation }
-            task.resume()
+            let finished = state.withLock { state in
+                if state.result == nil { state.continuation = continuation }
+                return state.result
+            }
+            if let finished {
+                continuation.resume(with: finished)
+            } else {
+                task.resume()
+            }
         }
 
         private func stop(_ task: URLSessionTask, because failure: ImageLoadError) {
@@ -138,10 +152,15 @@ final class RemoteImageFetcher: Sendable {
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
             let (continuation, result) = state.withLock { state -> (CheckedContinuation<Data, any Error>?, Result<Data, any Error>) in
-                defer { state = State() }
-                if let failure = state.failure { return (state.continuation, .failure(failure)) }
-                if let error { return (state.continuation, .failure(error)) }
-                return (state.continuation, .success(state.data))
+                let result: Result<Data, any Error> = if let failure = state.failure {
+                    .failure(failure)
+                } else if let error {
+                    .failure(error)
+                } else {
+                    .success(state.data)
+                }
+                defer { state = State(result: state.continuation == nil ? result : nil) }
+                return (state.continuation, result)
             }
             continuation?.resume(with: result)
         }

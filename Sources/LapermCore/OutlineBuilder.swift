@@ -28,24 +28,20 @@ public struct OutlineItem: Hashable, Sendable {
     }
 }
 
-extension OutlineItem {
-    /// 見出しの名前の照合に使う形: Syntax Marker(`*` `_` `` ` `` `~`)を除き、空白を 1 つに畳み、大文字小文字と Unicode の正規化の違いを
-    /// 無くす。
-    public static func normalizedTitle(_ title: String) -> String {
-        title.filter { !"*_`~".contains($0) }
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-            .lowercased()
-            .precomposedStringWithCanonicalMapping
-    }
-}
-
 extension Sequence<OutlineItem> {
-    /// `[[Note#見出し]]` の見出しの名前が指す項目(文書順で最初に一致するもの)。無ければ nil。
+    /// `[[Note#見出し]]` の見出しの名前が指す項目。大文字小文字、空白の数、Unicode の正規化の違いは無視する。そのまま一致するものを
+    /// 優先し(`filename` は `file_name` より `filename`)、無ければ Syntax Marker(`*` `_` `` ` `` `~`)を除いて比べる。同じ名前が
+    /// いくつもあれば文書順で最初のもの。無ければ nil。
     public func first(named name: String) -> OutlineItem? {
-        let wanted = OutlineItem.normalizedTitle(name)
-        guard !wanted.isEmpty else { return nil }
-        return first { OutlineItem.normalizedTitle($0.title) == wanted }
+        func folded(_ title: String) -> String {
+            title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased().precomposedStringWithCanonicalMapping
+        }
+        func stripped(_ title: String) -> String { folded(title.filter { !"*_`~".contains($0) }) }
+        let exact = folded(name)
+        guard !exact.isEmpty else { return nil }
+        if let item = first(where: { folded($0.title) == exact }) { return item }
+        let loose = stripped(name)
+        return loose.isEmpty ? nil : first { stripped($0.title) == loose }
     }
 }
 
