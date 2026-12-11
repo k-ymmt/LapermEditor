@@ -155,7 +155,7 @@ final class LinkPreviewStore {
     }
 
     private func startImageLoad(url: URL) {
-        guard url.isFileURL || allowsRemoteImages else {
+        guard !ImagePreviewController.isRemote(url) || allowsRemoteImages else {
             images[url] = .failed
             return
         }

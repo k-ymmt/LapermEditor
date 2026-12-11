@@ -162,6 +162,19 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     checks the card first), the menu offers Open / Copy / Edit, and `shouldInterceptTap` claims the touch on iOS. Expanding = the caret touching the line (arrow keys from a neighbour,
     Edit) or an edit touching it (Backspace at the next line's start). Tests: `LinkPreviewTests.swift` (controller, store,
     layout, text view) with a `StubLinkPreviewProvider` that can hold answers; `UIKit/LinkPreviewTests.UIKit.swift`.
+  - Image loading: `ImageLoader.imageURL(forDestination:baseURL:)` (default `ImageURLResolver`) turns the written destination
+    into the URL `loadImage(for:)` gets; a host without image files returns its own scheme there. Only http(s) follows
+    `allowsRemoteImages` (`ImagePreviewController.isRemote`). `DefaultImageLoader` fetches http(s) through `RemoteImageFetcher`
+    with `RemoteImageOptions` (no cookies / credentials, 50 MB cap counted while receiving, `allowsRequest` asked for the first
+    URL and every redirect target before a request is sent; the default session is shared, a host's configuration gets its own).
+    `retryFailedImages()` (text view, proxy) reloads only the failed images, Link Preview card images included. Destinations
+    are logged as a hash and errors as domain + code: a URL can carry a signature. Overlay frames start at
+    `MarkdownEditorEngine.reservationTop(of:)`, which ignores the empty extra line TextKit 2 adds after a trailing newline
+    (it lies below the reservation).
+  - Names hosts match against the parser: `WikiLinkReference.canLink(target:heading:isEmbed:)` (runs the real parser on the
+    link, so completion candidates never drift from it) and `Sequence<OutlineItem>.first(named:)` /
+    `MarkdownEditorProxy.scrollToHeading(named:)` (current outline only; waiting for another document's outline is the host's
+    job, the editor cannot tell which document a request is for).
   - Header view (shared API, platform hosting): `.headerView(height:_:)` on `MarkdownEditorView` (or
     `MarkdownTextView.headerView` / `headerHeight`) puts a SwiftUI view above the text *inside the scrolled
     content* (Laperm shows the note title there, Obsidian-style). The text view hosts it (`NSHostingView` /

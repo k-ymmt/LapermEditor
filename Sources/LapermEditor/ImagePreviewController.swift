@@ -117,15 +117,18 @@ final class ImagePreviewController {
         return "\(error.domain) \(error.code)"
     }
 
+    /// `allowsRemoteImages` に従う URL(http / https)か。file と、ホストの独自スキーム(`ImageLoader.imageURL`)は従わない。
+    static func isRemote(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased())
+    }
+
     private func startLoad(destination: String) {
-        guard let url = ImageURLResolver.resolve(
-                destination: destination, baseURL: options.baseURL)
-        else {
+        guard let url = loader.imageURL(forDestination: destination, baseURL: options.baseURL) else {
             Self.logger.info("画像 URL を解決できません: \(destination, privacy: .private(mask: .hash))")
             states[destination] = .failed
             return
         }
-        guard url.isFileURL || options.allowsRemoteImages else {
+        guard !Self.isRemote(url) || options.allowsRemoteImages else {
             Self.logger.info(
                 "リモート画像はポリシーにより無効化されています: \(destination, privacy: .private(mask: .hash))")
             states[destination] = .failed

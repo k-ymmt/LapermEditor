@@ -18,6 +18,14 @@ public final class MarkdownEditorProxy {
     public func scrollToHeading(at headingLocation: Int) {
         textView?.scrollToHeading(at: headingLocation)
     }
+    /// `[[#見出し]]` の見出しの名前が指す見出し(`outline.first(named:)`)へ移る。今の見出しの一覧に無ければ何もせず false。
+    /// 別の文書に替えた直後は、一覧はまだ前の文書のもの: `onOutlineChange` が届いてから呼ぶ。
+    @discardableResult
+    public func scrollToHeading(named name: String) -> Bool {
+        guard let textView, let item = textView.outline.first(named: name) else { return false }
+        textView.scrollToHeading(at: item.headingLocation)
+        return true
+    }
     public func fold(at headingLocation: Int) { textView?.fold(at: headingLocation) }
     public func unfold(at headingLocation: Int) { textView?.unfold(at: headingLocation) }
     public func toggleFold(at headingLocation: Int) { textView?.toggleFold(at: headingLocation) }

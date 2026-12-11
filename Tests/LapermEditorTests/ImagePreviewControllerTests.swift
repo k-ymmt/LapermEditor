@@ -444,4 +444,43 @@ func waitUntil(_ condition: () -> Bool) async throws {
     proxy.retryFailedImages()
     #expect(loader.loadCount == 3)
 }
+
+/// issue #5: 画像をファイルとして持たないホストのローダー。`assets/…` を独自スキームの URL にする。
+@MainActor private final class AssetLoader: ImageLoader {
+    var loaded: [URL] = []
+    func imageURL(forDestination destination: String, baseURL: URL?) -> URL? {
+        destination.hasPrefix("assets/") ? URL(string: "app-asset:\(destination.dropFirst(7))") : ImageURLResolver.resolve(destination: destination, baseURL: baseURL)
+    }
+    func loadImage(for url: URL) async throws -> PlatformImage {
+        loaded.append(url)
+        return NSImage(size: NSSize(width: 10, height: 10))
+    }
+}
+
+@Test @MainActor func aLoaderCanMapDestinationsToItsOwnScheme() async throws {
+    let loader = AssetLoader()
+    let controller = ImagePreviewController()
+    controller.loader = loader
+    let asset = makeReference(destination: "assets/a.png")
+    let remote = makeReference(destination: "https://example.com/a.png", location: 100)
+    controller.update(references: [asset, remote])
+    try await waitUntil { if case .loaded = controller.state(for: asset) { true } else { false } }
+    #expect(loader.loaded == [URL(string: "app-asset:a.png")!])
+    #expect(controller.state(for: remote) == .failed, "http(s) still needs allowsRemoteImages")
+}
+
+@Test @MainActor func proxyScrollsToAHeadingByName() {
+    let textView = MarkdownTextView.scrollableMarkdownEditor().documentView as! MarkdownTextView
+    let proxy = MarkdownEditorProxy()
+    #expect(!proxy.scrollToHeading(named: "Two"))
+    proxy.textView = textView
+    textView.string = "# One\nbody\n## Two *words*\nhidden\n"
+    textView.highlightAll()
+    textView.fold(at: 0)
+    #expect(textView.isFolded(at: 0))
+    #expect(!proxy.scrollToHeading(named: "missing"))
+    #expect(textView.isFolded(at: 0))
+    #expect(proxy.scrollToHeading(named: "two words"))
+    #expect(!textView.isFolded(at: 0), "a heading inside a folded section is unfolded")
+}
 #endif

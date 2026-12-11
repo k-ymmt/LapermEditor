@@ -28,6 +28,27 @@ public struct OutlineItem: Hashable, Sendable {
     }
 }
 
+extension OutlineItem {
+    /// 見出しの名前の照合に使う形: Syntax Marker(`*` `_` `` ` `` `~`)を除き、空白を 1 つに畳み、大文字小文字と Unicode の正規化の違いを
+    /// 無くす。
+    public static func normalizedTitle(_ title: String) -> String {
+        title.filter { !"*_`~".contains($0) }
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+            .lowercased()
+            .precomposedStringWithCanonicalMapping
+    }
+}
+
+extension Sequence<OutlineItem> {
+    /// `[[Note#見出し]]` の見出しの名前が指す項目(文書順で最初に一致するもの)。無ければ nil。
+    public func first(named name: String) -> OutlineItem? {
+        let wanted = OutlineItem.normalizedTitle(name)
+        guard !wanted.isEmpty else { return nil }
+        return first { OutlineItem.normalizedTitle($0.title) == wanted }
+    }
+}
+
 /// HighlightPlan の heading スパンと原文からアウトラインを構築する純関数。
 public enum OutlineBuilder {
     public static func build(from plan: HighlightPlan, text: String) -> [OutlineItem] {
