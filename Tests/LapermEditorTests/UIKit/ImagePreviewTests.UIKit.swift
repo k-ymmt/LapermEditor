@@ -83,4 +83,16 @@ private func textLineBottom(of textView: MarkdownTextView, at location: Int) -> 
     #expect(newRef != nil)
     #expect(textView.imagePreviewController.state(for: newRef!) != .failed)
 }
+
+/// issue #3: 最後の改行のあとの空行(TextKit 2 の追加行)は予約の下にある。プレビューは画像の行のすぐ下に置かれ、使用範囲に収まる。
+@Test(arguments: ["hello\n\n![sample](sample.png)\n", "hello\n\n> ![sample](sample.png)\n"])
+@MainActor func imagePreviewBeforeTrailingNewlineStaysInItsReservation(string: String) throws {
+    let (textView, loc) = try layoutTextView(string: string, imageHeight: 300)
+    let (reference, referenceLoc) = try layoutTextView(string: string + "\nafter", imageHeight: 300)
+    let entry = try #require(textView.debugImageEntries.first { $0.reference.range.location == loc })
+    let expected = try #require(reference.debugImageEntries.first { $0.reference.range.location == referenceLoc })
+    #expect(entry.frame == expected.frame)
+    let usage = try #require(textView.textLayoutManager).usageBoundsForTextContainer
+    #expect(entry.frame.maxY <= usage.maxY + textView.editorTextContainerOrigin.y)
+}
 #endif

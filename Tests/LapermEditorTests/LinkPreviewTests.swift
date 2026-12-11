@@ -464,4 +464,25 @@ private func layoutViewport(_ textView: MarkdownTextView) {
     await settle { textView.linkPreviewController.presentedLinkPreview(at: 5)?.layout.preview.title == "Other" }
     #expect(other.requested == [sampleURL])
 }
+
+/// 候補の行のあとの改行で文書が終わっても、カードは後ろに段落があるときと同じ位置に置かれる(issue #3 の画像と同じ: 最後の空行は
+/// 予約の下にある)。
+@MainActor @Test func theCardBeforeTheTrailingNewlineStaysInItsReservation() async throws {
+    var frames: [CGRect] = []
+    for text in ["# T\n\nhttps://a.example/post\n", "# T\n\nhttps://a.example/post\n\nafter"] {
+        let provider = StubLinkPreviewProvider(previews: [sampleURL.absoluteString: samplePreview])
+        let (window, textView) = makeTextView(text, provider: provider)
+        defer { withExtendedLifetime(window) {} }
+        #expect(window.makeFirstResponder(textView))
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        await settle { textView.linkPreviewController.isCollapsed(linkPreviewAt: 5) }
+        let layoutManager = try #require(textView.textLayoutManager)
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        layoutViewport(textView)
+        let frame = try #require(textView.debugLinkPreviewEntries.first).frame
+        #expect(frame.maxY <= layoutManager.usageBoundsForTextContainer.maxY + textView.textContainerOrigin.y)
+        frames.append(frame)
+    }
+    #expect(frames[0] == frames[1])
+}
 #endif

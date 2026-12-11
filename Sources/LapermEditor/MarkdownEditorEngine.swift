@@ -359,7 +359,7 @@ final class MarkdownEditorEngine: NSObject {
         let frame = fragment.layoutFragmentFrame
         // 極小フォントの行はほぼ高さ 0 だが、行の下端から予約領域が始まる(画像プレビューと同じ)。
         // 横はコードブロックの箱と同じくテキストコンテナの全幅(コンテナ左端 = ビュー座標の origin.x)。
-        let textLinesBottom = fragment.textLineFragments.reduce(0) { max($0, $1.typographicBounds.maxY) }
+        let textLinesBottom = Self.reservationTop(of: fragment)
         let tableFrame = CGRect(
             x: origin.x,
             y: frame.minY + textLinesBottom + origin.y,
@@ -453,7 +453,7 @@ final class MarkdownEditorEngine: NSObject {
         guard let table = tables.presentedTable(at: location) else { return nil }
         let origin = host.editorTextContainerOrigin
         let frame = fragment.layoutFragmentFrame
-        let textLinesBottom = fragment.textLineFragments.reduce(0) { max($0, $1.typographicBounds.maxY) }
+        let textLinesBottom = Self.reservationTop(of: fragment)
         let tableFrame = CGRect(
             x: origin.x + host.editorLineFragmentPadding,
             y: frame.minY + textLinesBottom + origin.y + TablePreviewLayout.topMargin,
@@ -514,7 +514,7 @@ final class MarkdownEditorEngine: NSObject {
         let location = item.block.range.location
         let origin = host.editorTextContainerOrigin
         let frame = fragment.layoutFragmentFrame
-        let textLinesBottom = fragment.textLineFragments.reduce(0) { max($0, $1.typographicBounds.maxY) }
+        let textLinesBottom = Self.reservationTop(of: fragment)
         let boxFrame = CGRect(
             x: origin.x,
             y: frame.minY + textLinesBottom + origin.y + CodeBlockPreviewLayout.topMargin,
@@ -630,7 +630,7 @@ final class MarkdownEditorEngine: NSObject {
         guard let item = linkPreviews.presentedLinkPreview(at: location) else { return nil }
         let origin = host.editorTextContainerOrigin
         let frame = fragment.layoutFragmentFrame
-        let textLinesBottom = fragment.textLineFragments.reduce(0) { max($0, $1.typographicBounds.maxY) }
+        let textLinesBottom = Self.reservationTop(of: fragment)
         let cardFrame = CGRect(
             x: origin.x + host.editorLineFragmentPadding,
             y: frame.minY + textLinesBottom + origin.y + LinkPreviewLayout.topMargin,
@@ -1105,6 +1105,14 @@ final class MarkdownEditorEngine: NSObject {
         }
     }
 
+    /// 段落の予約領域(paragraphSpacing)が始まる高さ = テキスト行群の下端(フラグメント原点基準)。画像のプレビューと、折りたたみの
+    /// 表・箱・カードはここから下に置く。改行で終わる文書の最後の段落に付く追加行(最後の空行)は予約の下にあるので数えない
+    /// (数えると予約 1 つぶん下にずれる。issue #3)。行が無い(レイアウト未確定)ときは 0。
+    static func reservationTop(of fragment: NSTextLayoutFragment) -> CGFloat {
+        if let fragment = fragment as? ReservingTextLayoutFragment { return fragment.textLinesBottom }
+        return fragment.textLineFragments.reduce(0) { max($0, $1.typographicBounds.maxY) }
+    }
+
     /// このフラグメント(1 テキスト段落)に属する画像のオーバーレイ配置(ビュー座標)を返す。
     func imagePreviewEntries(for fragment: NSTextLayoutFragment) -> [ImagePreviewOverlayEntry] {
         let references = imagePreviewController.references
@@ -1129,15 +1137,16 @@ final class MarkdownEditorEngine: NSObject {
         }
         let origin = host.editorTextContainerOrigin
         // テキスト行群の下端(フラグメント原点からの相対値)。予約領域はここから下に伸びる。
-        // textLineFragments が空(レイアウト未確定)のときは reduce の初期値 0 のままになる。
-        let textLinesBottom = fragment.textLineFragments
-            .reduce(0) { max($0, $1.typographicBounds.maxY) }
+        let textLinesBottom = Self.reservationTop(of: fragment)
+        // 本文の左端。引用のインデントはふつうフラグメントの x に入るが、インデントの無い追加行(最後の空行)が付くとフラグメントは
+        // コンテナの左端から始まり、インデントは行の x に入る
+        let textLeading = fragment.textLineFragments.first?.typographicBounds.minX ?? 0
         let items = ImagePreviewLayout.itemFrames(
             references: paragraphReferences,
             sizes: sizes,
             fragmentFrame: fragment.layoutFragmentFrame,
             textLinesBottom: textLinesBottom,
-            leadingInset: host.editorLineFragmentPadding,
+            leadingInset: host.editorLineFragmentPadding + textLeading,
             padding: ImagePreviewController.padding)
         return items.compactMap { item in
             guard let state = imagePreviewController.state(for: item.reference) else { return nil }
