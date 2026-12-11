@@ -402,4 +402,12 @@ func waitUntil(_ condition: () -> Bool) async throws {
     #expect(restored?.lineSpacing == 6)
     #expect(storage.attribute(ImagePreviewController.spacingAttribute, at: 0, effectiveRange: nil) == nil)
 }
+
+/// issue #4: ログに出すエラーの説明に、失敗した URL(クエリの署名)が入らない。
+@Test @MainActor func loggedErrorNeverContainsTheFailingURL() {
+    let url = "https://storage.example.com/a.png?X-Amz-Signature=SECRET"
+    let error = URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLStringErrorKey: url])
+    #expect(ImagePreviewController.logDescription(of: error) == "NSURLErrorDomain -1009")
+    #expect(!ImagePreviewController.logDescription(of: ImageLoadError.decodingFailed).isEmpty)
+}
 #endif

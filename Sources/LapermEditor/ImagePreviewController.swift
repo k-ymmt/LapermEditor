@@ -103,17 +103,24 @@ final class ImagePreviewController {
         return result
     }
 
+    /// ログに出すエラーの説明: ドメインとコードだけ。エラーの文字列には失敗した URL(`NSURLErrorFailingURLStringErrorKey`)が入りうる。
+    /// 画像の URL は署名のトークンをクエリに持つことがあるので、ログには伏せて(同じ URL を追えるようハッシュで)しか出さない。
+    static func logDescription(of error: any Error) -> String {
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
+    }
+
     private func startLoad(destination: String) {
         guard let url = ImageURLResolver.resolve(
                 destination: destination, baseURL: options.baseURL)
         else {
-            Self.logger.info("画像 URL を解決できません: \(destination, privacy: .public)")
+            Self.logger.info("画像 URL を解決できません: \(destination, privacy: .private(mask: .hash))")
             states[destination] = .failed
             return
         }
         guard url.isFileURL || options.allowsRemoteImages else {
             Self.logger.info(
-                "リモート画像はポリシーにより無効化されています: \(destination, privacy: .public)")
+                "リモート画像はポリシーにより無効化されています: \(destination, privacy: .private(mask: .hash))")
             states[destination] = .failed
             return
         }
@@ -126,8 +133,8 @@ final class ImagePreviewController {
             } catch {
                 Self.logger.error(
                     """
-                    画像の読み込みに失敗しました: \(destination, privacy: .public) \
-                    error=\(String(describing: error), privacy: .public)
+                    画像の読み込みに失敗しました: \(destination, privacy: .private(mask: .hash)) \
+                    error=\(Self.logDescription(of: error), privacy: .public)
                     """)
                 result = .failed
             }
