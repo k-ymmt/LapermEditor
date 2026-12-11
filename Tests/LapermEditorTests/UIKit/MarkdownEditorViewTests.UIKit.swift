@@ -74,4 +74,47 @@ import Testing
     try? await Task.sleep(nanoseconds: 50_000_000)
     #expect(received.map { $0.map(\.title) } == [["A"]])
 }
+
+@MainActor @Observable private final class ReplacedTextModel { var text = "" }
+
+@MainActor private struct ReplacedTextHost: View {
+    @Bindable var model: ReplacedTextModel
+    var body: some View { MarkdownEditorView(text: $model.text) }
+}
+
+@MainActor private func findMarkdownTextView(in view: UIView) -> MarkdownTextView? {
+    if let textView = view as? MarkdownTextView { return textView }
+    return view.subviews.lazy.compactMap { findMarkdownTextView(in: $0) }.first
+}
+
+/// 条件が満たされるまで(最大 2 秒)SwiftUI の更新を待つ。
+@MainActor private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<100 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+}
+
+/// issue #2: アプリが本文を差し替えたあと、ユーザーが最後に入力した文字列に戻しても、ビューが追う。
+@MainActor @Test func bindingReturningToTheLastTypedTextUpdatesTheView() async throws {
+    let model = ReplacedTextModel()
+    let hosting = UIHostingController(rootView: ReplacedTextHost(model: model))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+    window.rootViewController = hosting
+    window.makeKeyAndVisible()
+    hosting.view.layoutIfNeeded()
+    await waitUntil { findMarkdownTextView(in: hosting.view!) != nil }
+    let textView = try #require(findMarkdownTextView(in: hosting.view!))
+
+    textView.insertText("A")
+    await waitUntil { model.text == "A" }
+    #expect(model.text == "A")
+    for text in ["B", "A"] {
+        model.text = text
+        await waitUntil {
+            hosting.view.layoutIfNeeded()
+            return textView.text == text
+        }
+        #expect(textView.text == text)
+    }
+    #expect(model.text == "A")
+    withExtendedLifetime(window) {}
+}
 #endif

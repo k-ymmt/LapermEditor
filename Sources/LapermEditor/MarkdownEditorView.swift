@@ -357,6 +357,7 @@ extension MarkdownEditorView: NSViewRepresentable {
             context.coordinator.isUpdatingFromSwiftUI = true
             textView.string = text
             textView.highlightAll()
+            context.coordinator.didReplaceText()
             context.coordinator.isUpdatingFromSwiftUI = false
         }
         if textView.theme != theme {
@@ -429,6 +430,12 @@ extension MarkdownEditorView: NSViewRepresentable {
             if let lastPushedText, lastPushedText == binding { return false }
             return current() != binding
         }
+
+        /// binding の値でビューの本文を差し替えた: 直近に書いた文字列はもうビューの中身ではないので忘れる。残すと、binding が
+        /// その文字列に戻ったときに「ビューは既にその内容」と誤って差し替えを省く(issue #2)。
+        func didReplaceText() {
+            lastPushedText = nil
+        }
     }
 }
 #elseif canImport(UIKit)
@@ -453,6 +460,7 @@ extension MarkdownEditorView: UIViewRepresentable {
             context.coordinator.isUpdatingFromSwiftUI = true
             textView.text = text
             textView.highlightAll()
+            context.coordinator.didReplaceText()
             context.coordinator.isUpdatingFromSwiftUI = false
         }
         if textView.theme != theme {
@@ -559,6 +567,12 @@ extension MarkdownEditorView: UIViewRepresentable {
         func needsTextReplacement(with binding: String, current: @autoclosure () -> String) -> Bool {
             if let lastPushedText, lastPushedText == binding { return false }
             return current() != binding
+        }
+
+        /// binding の値でビューの本文を差し替えた: 直近に書いた文字列はもうビューの中身ではないので忘れる。残すと、binding が
+        /// その文字列に戻ったときに「ビューは既にその内容」と誤って差し替えを省く(issue #2)。
+        func didReplaceText() {
+            lastPushedText = nil
         }
 
         /// 編集メニューにリンク項目を足す(リンク上のときだけ)

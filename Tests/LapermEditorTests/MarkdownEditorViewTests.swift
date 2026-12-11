@@ -181,4 +181,42 @@ import Testing
     MarkdownEditorView(text: binding).apply(to: textView)
     #expect(textView.editingOptions == EditingOptions())
 }
+
+@MainActor @Observable private final class ReplacedTextModel { var text = "" }
+
+@MainActor private struct ReplacedTextHost: View {
+    @Bindable var model: ReplacedTextModel
+    var body: some View { MarkdownEditorView(text: $model.text) }
+}
+
+@MainActor private func findMarkdownTextView(in view: NSView) -> MarkdownTextView? {
+    if let textView = view as? MarkdownTextView { return textView }
+    return view.subviews.lazy.compactMap { findMarkdownTextView(in: $0) }.first
+}
+
+/// issue #2: アプリが本文を差し替えたあと、ユーザーが最後に入力した文字列に戻しても、ビューが追う。
+@MainActor @Test func bindingReturningToTheLastTypedTextUpdatesTheView() async throws {
+    let model = ReplacedTextModel()
+    let hosting = NSHostingView(rootView: ReplacedTextHost(model: model))
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = hosting
+    hosting.layoutSubtreeIfNeeded()
+    try await waitUntil { findMarkdownTextView(in: hosting) != nil }
+    let textView = try #require(findMarkdownTextView(in: hosting))
+
+    textView.insertText("A", replacementRange: NSRange(location: 0, length: 0))
+    try await waitUntil { model.text == "A" }
+    #expect(model.text == "A")
+    for text in ["B", "A"] {
+        model.text = text
+        try await waitUntil {
+            hosting.layoutSubtreeIfNeeded()
+            return textView.string == text
+        }
+        #expect(textView.string == text)
+    }
+    #expect(model.text == "A")
+    withExtendedLifetime(window) {}
+}
 #endif
