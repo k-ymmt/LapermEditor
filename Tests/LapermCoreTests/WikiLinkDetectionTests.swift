@@ -249,3 +249,24 @@ private func markers(in markdown: String) -> [String] {
     #expect(cell[0].target == "Note")
     #expect(markers(in: md).contains("\\|"))
 }
+
+@Test(arguments: ["Note", "Sub/Note", " Note ", "日本語 の題名", "a_b_c", "C++ & Rust", "v1.2", "https notes", "1. first", "- dash", "Q&A"])
+func canLinkAcceptsTitlesTheParserReadsBack(target: String) {
+    #expect(WikiLinkReference.canLink(target: target))
+    #expect(WikiLinkReference.canLink(target: target, heading: "Section Two"))
+}
+
+@Test(arguments: ["", "  ", "a[b", "a]b", "a|b", "a#b", "a\nb", "a\r\nb", "a*b*", "`code`", "x ]] [[ y"])
+func canLinkRejectsTitlesThatWouldNotBeThatLink(target: String) {
+    #expect(!WikiLinkReference.canLink(target: target))
+}
+
+@Test func canLinkChecksHeadingsAndEmbeds() {
+    #expect(WikiLinkReference.canLink(target: "", heading: "Same note"))
+    #expect(WikiLinkReference.canLink(target: "Note", heading: "C# in depth"))
+    #expect(!WikiLinkReference.canLink(target: "Note", heading: "^block"))
+    #expect(!WikiLinkReference.canLink(target: "Note", heading: "a|b"))
+    #expect(!WikiLinkReference.canLink(target: "Note", heading: "with *emphasis*"))
+    #expect(WikiLinkReference.canLink(target: "photo.png", isEmbed: true))
+    #expect(!WikiLinkReference.canLink(target: "Note", isEmbed: true), "only plain image names are embeds")
+}

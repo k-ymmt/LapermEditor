@@ -41,6 +41,22 @@ public struct WikiLinkReference: Hashable, Sendable {
         return target
     }
 
+    /// `[[target]]` / `[[target#heading]]`(`isEmbed` なら `![[target]]`)を本文に書いたとき、エディタがちょうどその target と heading の
+    /// Wiki Link として読むか(前後の空白は無視)。補完の候補を作るホストが、確定してもリンクにならない、または別の先を指す題名や
+    /// 見出しを外す(別の書き方に替える)ために使う。`[` `]` 改行や、題名の `|` `#`、`^` で始まる見出し(ブロック参照)に加えて、
+    /// 強調やコードの記号で文字が分かれるもの(`a*b*`)も false になる: 規則を写さず、エディタと同じパーサに読ませて決める。
+    /// 同じ文書の見出し(`[[#見出し]]`)は target を空にする。
+    public static func canLink(target: String, heading: String? = nil, isEmbed: Bool = false) -> Bool {
+        let inner = heading.map { "\(target)#\($0)" } ?? target
+        let text = "\(isEmbed ? "!" : "")[[\(inner)]]"
+        let links = MarkdownParser().highlightPlan(for: text).wikiLinks
+        guard links.count == 1, let link = links.first else { return false }
+        return link.range == NSRange(location: 0, length: (text as NSString).length)
+            && link.isEmbed == isEmbed && link.alias == nil
+            && link.target == target.trimmingCharacters(in: .whitespaces)
+            && link.heading == heading?.trimmingCharacters(in: .whitespaces)
+    }
+
     /// `[[` と `]]` の間の文字列を分解する。`[`、`]`、改行を含むもの、`|` の左が空(`[[|x]]`)、
     /// 全体が空、ブロック参照(`#^id`)は Wiki Link として扱わず nil。
     /// `unescapesPipes` はテーブルのセルの中(GFM はセル内の `|` を `\|` と書く)で、意味の上では `\|` を `|` として扱う。
