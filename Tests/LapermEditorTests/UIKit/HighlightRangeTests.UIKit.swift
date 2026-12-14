@@ -10,7 +10,7 @@ import UIKit
     // 本0 文1 sp2 *3 *4 強5 調6 *7 *8 sp9 `10 c11 o12 d13 e14 `15
     let textView = makeLaidOutTextView("本文 **強調** `code`")
     let storage = textView.textContentStorage!.textStorage!
-    let strong = MarkdownTheme.default.style(for: .strong)?.font
+    let strong = MarkdownTheme.default.bodyFont.lapermAdding(.bold)
     #expect(storage.attribute(.font, at: 5, effectiveRange: nil) as? UIFont == strong)
     #expect(storage.attribute(.font, at: 6, effectiveRange: nil) as? UIFont == strong)
     #expect(storage.attribute(.font, at: 11, effectiveRange: nil) as? UIFont == MarkdownTheme.default.bodyFont)
@@ -69,7 +69,7 @@ import UIKit
     let strongRange = ns.range(of: "強調")
     let codeRange = ns.range(of: "code")
     let linkRange = ns.range(of: "インラインリンク")
-    let strong = MarkdownTheme.default.style(for: .strong)?.font
+    let strong = MarkdownTheme.default.bodyFont.lapermAdding(.bold)
     #expect(storage.attribute(.font, at: strongRange.location, effectiveRange: nil) as? UIFont == strong)
     #expect(storage.attribute(.font, at: strongRange.location + 1, effectiveRange: nil) as? UIFont == strong)
     #expect(storage.attribute(.font, at: codeRange.location, effectiveRange: nil) as? UIFont == MarkdownTheme.default.bodyFont)

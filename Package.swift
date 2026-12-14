@@ -46,6 +46,8 @@ let package = Package(
         .target(
             name: "LapermLinkPreview",
             dependencies: ["LapermEditor", "LapermWeb"],
+            // The cache reads its files' modification dates (NSPrivacyAccessedAPICategoryFileTimestamp, C617.1).
+            resources: [.copy("PrivacyInfo.xcprivacy")],
             swiftSettings: [
                 .enableUpcomingFeature("ApproachableConcurrency"),
             ],

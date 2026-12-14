@@ -393,6 +393,16 @@ public final class Highlighter {
                 if !attributes.isEmpty {
                     storage.addAttributes(attributes, range: clipped)
                 }
+                // 強調・太字は、先に付いたフォント(本文、見出し、外側の強調)に性質を足す。スパンはブロック→インラインの順で
+                // 来るので見出しは先に付いている。性質を足すだけなので、入れ子の強調はどちらが先でも同じになる。
+                let traits = theme.addedFontTraits(for: span.kind)
+                if !traits.isEmpty {
+                    storage.enumerateAttribute(.font, in: clipped) { value, run, _ in
+                        let font = (value as? PlatformFont) ?? theme.bodyFont
+                        let styled = font.lapermAdding(traits)
+                        if styled != font { storage.addAttribute(.font, value: styled, range: run) }
+                    }
+                }
                 #if canImport(UIKit) && !canImport(AppKit)
                 // 2) 色 — iOS では textStorage 側属性として、フォントと同じ 1 トランザクションで適用する。
                 //    UITextView(TextKit2)は renderingAttributes の色を、CJK などフォールバックフォントが

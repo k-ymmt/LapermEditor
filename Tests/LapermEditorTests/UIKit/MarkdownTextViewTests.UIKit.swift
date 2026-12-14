@@ -53,7 +53,9 @@ import UIKit
     #expect(theme.backgroundColor == .systemBackground)
     #expect(theme.style(for: .link)?.foregroundColor == .link)
     // イタリック変換が UIFontDescriptor 経由で効いている
-    #expect(theme.style(for: .emphasis)?.font?.fontDescriptor.symbolicTraits.contains(.traitItalic) == true)
+    #expect(theme.bodyFont.lapermAdding(.italic).fontDescriptor.symbolicTraits.contains(.traitItalic))
+    #expect(theme.bodyFont.lapermAdding(.bold).fontDescriptor.symbolicTraits.contains(.traitBold))
+    #expect(theme.bodyFont.lapermAdding([.bold, .italic]).pointSize == theme.bodyFont.pointSize)
 }
 
 @MainActor @Test func lineNumbersInsetTextAndToggleOff() {

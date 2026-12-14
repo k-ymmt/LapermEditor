@@ -80,7 +80,49 @@ private func renderingColor(at offset: Int, _ layoutManager: NSTextLayoutManager
     highlighter.flushPendingHighlight(contentStorage: contentStorage, layoutManager: layoutManager)
     // "text here **bold**" → strong は {10,8}。太字フォントが付いていること
     let font = storage.attribute(.font, at: 12, effectiveRange: nil) as? NSFont
-    #expect(font == MarkdownTheme.default.style(for: .strong)?.font)
+    #expect(font?.fontDescriptor.symbolicTraits.contains(.bold) == true)
+    #expect(font?.pointSize == MarkdownTheme.default.bodyFont.pointSize)
+}
+
+/// k-ymmt/LapermEditor#13: 強調と太字は、見出しのフォントを本文の大きさで上書きしない。
+@MainActor @Test func emphasisAddsItsTraitToTheFontAlreadyThere() {
+    let text = "## **太字** と *斜体*\n本文 **x *y* z**"
+    let (contentStorage, layoutManager) = makeTextKitStack(text)
+    let highlighter = Highlighter(theme: .default)
+    highlighter.rehighlightAll(contentStorage: contentStorage, layoutManager: layoutManager)
+    let storage = contentStorage.textStorage!
+    let string = storage.string as NSString
+    func font(_ needle: String) -> NSFont {
+        storage.attribute(.font, at: string.range(of: needle).location, effectiveRange: nil) as! NSFont
+    }
+    let heading = MarkdownTheme.default.style(for: .heading(level: 2))!.font!
+    #expect(font("太字").pointSize == heading.pointSize)
+    #expect(font("太字").fontDescriptor.symbolicTraits.contains(.bold))
+    #expect(font("太字").familyName == heading.familyName)
+    #expect(font("斜体").pointSize == heading.pointSize)
+    #expect(font("斜体").fontDescriptor.symbolicTraits.contains(.italic))
+    #expect(font("斜体").fontDescriptor.symbolicTraits.contains(.bold), "見出しの太さは残る")
+
+    let body = MarkdownTheme.default.bodyFont
+    #expect(font("x").pointSize == body.pointSize)
+    #expect(font("x").fontDescriptor.symbolicTraits.contains(.bold))
+    #expect(!font("x").fontDescriptor.symbolicTraits.contains(.italic))
+    #expect(font("y").fontDescriptor.symbolicTraits.contains([.bold, .italic]))
+    #expect(font("本文").fontDescriptor.symbolicTraits.isDisjoint(with: [.bold, .italic]))
+
+    // テーマを当て直しても(リセットしてから全スパン)同じになり、太字が重ねて付いていくことはない。
+    let before = font("y")
+    highlighter.reapplyTheme(contentStorage: contentStorage, layoutManager: layoutManager)
+    #expect(font("y") == before)
+}
+
+@MainActor @Test func aStyleWithItsOwnFontStillReplacesTheFont() {
+    var theme = MarkdownTheme.default
+    let replacement = NSFont.systemFont(ofSize: 30)
+    theme.styles[.strong] = MarkdownTheme.Style(font: replacement, fontTraits: .italic)
+    let (contentStorage, layoutManager) = makeTextKitStack("# **x**")
+    Highlighter(theme: theme).rehighlightAll(contentStorage: contentStorage, layoutManager: layoutManager)
+    #expect(contentStorage.textStorage!.attribute(.font, at: 4, effectiveRange: nil) as? NSFont == replacement)
 }
 
 @MainActor @Test func deletionAtDocumentEndDoesNotTrap() {
@@ -167,7 +209,7 @@ private func renderingColor(at offset: Int, _ layoutManager: NSTextLayoutManager
     // 古い "# plain" の計画が適用されていないこと: currentPlan は新テキストの計画のまま
     #expect(highlighter.currentPlan == MarkdownParser().highlightPlan(for: storage.string))
     let font = storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont
-    #expect(font == MarkdownTheme.default.style(for: .strong)?.font)
+    #expect(font == MarkdownTheme.default.bodyFont.lapermAdding(.bold))
 }
 
 @MainActor @Test func backgroundApplyIsDeferredWhileGuardActive() async {
@@ -370,7 +412,7 @@ private func renderingColor(at offset: Int, _ layoutManager: NSTextLayoutManager
     while let task = highlighter.activeBackgroundParse { await task.value }
     #expect(highlighter.currentPlan == MarkdownParser().highlightPlan(for: storage.string))
     let font = storage.attribute(.font, at: storage.length - 3, effectiveRange: nil) as? NSFont
-    #expect(font == MarkdownTheme.default.style(for: .strong)?.font)
+    #expect(font == MarkdownTheme.default.bodyFont.lapermAdding(.bold))
     // 古い結果の破棄からの再試行でも、エンジンへの完了通知は必ず届く(再同期の取りこぼし防止)。
     #expect(fired >= 1)
 }
@@ -424,7 +466,7 @@ private func renderingColor(at offset: Int, _ layoutManager: NSTextLayoutManager
 
     while let task = highlighter.activeBackgroundParse { await task.value }
     #expect(highlighter.currentPlan == MarkdownParser().highlightPlan(for: storage.string))
-    #expect(storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont == MarkdownTheme.default.style(for: .strong)?.font)
+    #expect(storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont == MarkdownTheme.default.bodyFont.lapermAdding(.bold))
 }
 
 @MainActor @Test func reapplyThemeUsesCurrentPlanWithoutReparsing() {

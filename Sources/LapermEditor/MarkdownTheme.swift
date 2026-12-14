@@ -8,19 +8,34 @@ import LapermCore
 /// SyntaxKind を具体的なフォント・色に対応付けるテーマ。
 /// PlatformFont / PlatformColor(UIFont / UIColor)はイミュータブルでスレッドセーフのため @unchecked Sendable。
 public struct MarkdownTheme: Equatable, @unchecked Sendable {
+    /// フォントに足す性質。`Style.fontTraits` で使う。
+    public struct FontTraits: OptionSet, Hashable, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let bold = FontTraits(rawValue: 1 << 0)
+        public static let italic = FontTraits(rawValue: 1 << 1)
+    }
+
     public struct Style: Equatable, @unchecked Sendable {
         /// レイアウトに影響する属性(textStorage へ適用)
         public var font: PlatformFont?
+        /// その範囲に既にあるフォント(見出し、外側の強調)に足す性質。大きさと書体はそのまま(`font` が nil のときだけ
+        /// 効く)。`# **x**` が見出しの大きさのまま太字になり、`**x *y* z**` の `y` が太字のイタリックになる。
+        public var fontTraits: FontTraits
         /// レイアウトに影響しない属性(renderingAttributes へ適用)
         public var foregroundColor: PlatformColor?
         /// 打ち消し線。レイアウトには影響しないが、TextKit2 の renderingAttributes では
         /// 描画されないため textStorage 側属性として適用する(実機検証で確認)
         public var strikethrough: Bool
 
-        public init(font: PlatformFont? = nil, foregroundColor: PlatformColor? = nil, strikethrough: Bool = false) {
+        public init(
+            font: PlatformFont? = nil, foregroundColor: PlatformColor? = nil, strikethrough: Bool = false,
+            fontTraits: FontTraits = []
+        ) {
             self.font = font
             self.foregroundColor = foregroundColor
             self.strikethrough = strikethrough
+            self.fontTraits = fontTraits
         }
     }
 
@@ -92,7 +107,6 @@ public struct MarkdownTheme: Equatable, @unchecked Sendable {
     public static let `default`: MarkdownTheme = {
         let bodySize: CGFloat = 14
         let body = PlatformFont.monospacedSystemFont(ofSize: bodySize, weight: .regular)
-        let italicBody = body.lapermItalic()
 
         var styles: [SyntaxKind: Style] = [:]
         let headingSizes: [CGFloat] = [26, 22, 19, 17, 15, 14]
@@ -101,8 +115,8 @@ public struct MarkdownTheme: Equatable, @unchecked Sendable {
                 font: .systemFont(ofSize: headingSizes[level - 1], weight: .bold)
             )
         }
-        styles[.strong] = Style(font: .monospacedSystemFont(ofSize: bodySize, weight: .bold))
-        styles[.emphasis] = Style(font: italicBody)
+        styles[.strong] = Style(fontTraits: .bold)
+        styles[.emphasis] = Style(fontTraits: .italic)
         styles[.inlineCode] = Style(foregroundColor: .systemPink)
         styles[.codeBlock] = Style(foregroundColor: .lapermLabel)
         styles[.blockquote] = Style(foregroundColor: .lapermSecondaryLabel)
@@ -161,6 +175,12 @@ extension MarkdownTheme {
             if let color = style.foregroundColor { attributes[.strikethroughColor] = color }
         }
         return attributes
+    }
+
+    /// kind がその範囲のフォントに足す性質(`font` を持つ kind では空)。
+    func addedFontTraits(for kind: SyntaxKind) -> FontTraits {
+        guard let style = style(for: kind), style.font == nil else { return [] }
+        return style.fontTraits
     }
 
     func renderingColor(for kind: SyntaxKind) -> PlatformColor? {

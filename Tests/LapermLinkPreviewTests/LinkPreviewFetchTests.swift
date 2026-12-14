@@ -233,3 +233,41 @@ private func service(directory: URL, maxConcurrent: Int = 4, protocolClass: AnyC
     StubProtocol.respond(to: url, with: StubProtocol.html("<title>Slow</title>"))
     #expect(await service.metadata(for: url)?.title == "Slow")
 }
+
+@Test func aCancelledWaiterReturnsAtOnceWhileTheOthersGetTheResult() async throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let service = service(directory: directory)
+    let url = URL(string: "https://example.com/shared-slow")!
+    StubProtocol.respond(to: url, with: StubProtocol.html("<title>Shared</title>", delay: 1.5))
+    let staying = Task { await service.metadata(for: url) }
+    for _ in 0..<400 where service.inflightCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+    let leaving = Task { await service.metadata(for: url) }
+    try await Task.sleep(for: .milliseconds(100))
+    let clock = ContinuousClock()
+    let started = clock.now
+    leaving.cancel()
+    #expect(await leaving.value == nil)
+    // 取得の終わり(1.5 秒)を待たずに戻る
+    #expect(clock.now - started < .milliseconds(1000), "\(clock.now - started)")
+    #expect(service.inflightCount == 1, "the fetch goes on for the waiter that stays")
+    #expect(await staying.value?.title == "Shared")
+    #expect(StubProtocol.requests(for: url).count == 1)
+    #expect(service.inflightCount == 0)
+}
+
+@Test func aWaiterCancelledBeforeItAsksReturnsNilWithoutWaiting() async throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let service = service(directory: directory)
+    let url = URL(string: "https://example.com/never-asked")!
+    StubProtocol.respond(to: url, with: StubProtocol.html("<title>Never</title>", delay: 3))
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return await service.metadata(for: url)
+    }
+    #expect(await task.value == nil)
+    for _ in 0..<50 where service.inflightCount > 0 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(service.inflightCount == 0)
+    #expect(service.cache.entry(for: LinkPreviewCache.key(for: url)) == nil)
+}

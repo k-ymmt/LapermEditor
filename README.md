@@ -110,7 +110,10 @@ MarkdownEditorView(text: $text)
 
 It reads only the `<head>` of `http(s)` HTML pages (512 KB, 10 seconds, four at a time, no cookies, a browser-like
 User-Agent), and sends nothing to localhost or private addresses, redirect targets included. The rule looks at host
-names only, not at what they resolve to. Pages are cached for 7 days, failures for an hour in memory.
+names only, not at what they resolve to: an internal DNS name that points into the local network is fetched. On iOS and
+macOS the system asks the user before an app reaches the local network, and the package relies on that prompt rather
+than resolving names itself (which would not stop a name that resolves differently a moment later). Pages are cached for
+7 days, failures for an hour in memory.
 `LinkPreviewFetchPolicy` changes the timeout, the size cap and the User-Agent.
 
 The card's image is loaded by the editor's `ImageLoader`. To keep images away from private addresses as well:

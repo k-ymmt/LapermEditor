@@ -38,14 +38,28 @@ extension PlatformColor {
 }
 
 extension PlatformFont {
-    /// イタリック体に変換する。変換できない場合は自身を返す。
-    func lapermItalic() -> PlatformFont {
+    /// `traits` を足したフォント。大きさと書体は保つ。足せない性質(イタリックの無い書体など)はそのまま。
+    func lapermAdding(_ traits: MarkdownTheme.FontTraits) -> PlatformFont {
+        guard !traits.isEmpty else { return self }
         #if canImport(AppKit)
-        return NSFontManager.shared.convert(self, toHaveTrait: .italicFontMask)
+        var symbolic = fontDescriptor.symbolicTraits
+        if traits.contains(.bold) { symbolic.insert(.bold) }
+        if traits.contains(.italic) { symbolic.insert(.italic) }
+        if symbolic != fontDescriptor.symbolicTraits,
+           let font = NSFont(descriptor: fontDescriptor.withSymbolicTraits(symbolic), size: pointSize) {
+            return font
+        }
+        // 記述子で作れない書体は NSFontManager で(同じ書体の中で探す)。
+        var font = self
+        if traits.contains(.bold) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+        if traits.contains(.italic) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+        return font
         #else
-        guard let descriptor = fontDescriptor.withSymbolicTraits(
-            fontDescriptor.symbolicTraits.union(.traitItalic))
-        else { return self }
+        var symbolic = fontDescriptor.symbolicTraits
+        if traits.contains(.bold) { symbolic.insert(.traitBold) }
+        if traits.contains(.italic) { symbolic.insert(.traitItalic) }
+        guard symbolic != fontDescriptor.symbolicTraits,
+              let descriptor = fontDescriptor.withSymbolicTraits(symbolic) else { return self }
         return UIFont(descriptor: descriptor, size: pointSize)
         #endif
     }
