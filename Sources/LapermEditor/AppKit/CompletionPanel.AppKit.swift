@@ -266,8 +266,9 @@ final class CompletionCellView: NSTableCellView {
             inset += Self.symbolWidth + Self.gap
         }
         let available = max(0, bounds.width - inset - Self.horizontalInset)
-        let titleSize = titleField.intrinsicContentSize
-        let detailSize = detailField.isHidden ? .zero : detailField.intrinsicContentSize
+        // 枠の大きさ: `intrinsicContentSize` は文字だけで、ラベルの左右の余白(約 2 pt ずつ)を含まない
+        let titleSize = titleField.fittingSize
+        let detailSize = detailField.isHidden ? .zero : detailField.fittingSize
         // タイトルを優先し、副文字は残りに収める(長いパスは中を省く)
         var titleWidth = min(titleSize.width, available)
         var detailWidth: CGFloat = 0
@@ -287,12 +288,19 @@ final class CompletionCellView: NSTableCellView {
 
     /// この行に要る幅(余白込み)。
     static func preferredWidth(for item: CompletionItem) -> CGFloat {
-        var width = 2 * horizontalInset + (item.title as NSString).size(withAttributes: [.font: titleFont]).width
+        var width = 2 * horizontalInset + labelWidth(item.title, font: titleFont)
         if item.symbol != nil { width += symbolWidth + gap }
         if let detail = item.detail, !detail.isEmpty {
-            width += gap + (detail as NSString).size(withAttributes: [.font: detailFont]).width
+            width += gap + labelWidth(detail, font: detailFont)
         }
         return width
+    }
+
+    /// `layout()` と同じ測り方(ラベルの枠の幅)。
+    private static func labelWidth(_ text: String, font: NSFont) -> CGFloat {
+        let label = NSTextField(labelWithString: text)
+        label.font = font
+        return label.fittingSize.width
     }
 }
 #endif

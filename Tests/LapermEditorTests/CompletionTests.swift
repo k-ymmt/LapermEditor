@@ -318,6 +318,30 @@ private func type(_ text: String, into textView: MarkdownTextView) {
     #expect(CompletionPanel.frame(size: panelSize, anchorRect: right, visibleFrame: screen).maxX == screen.maxX)
 }
 
+/// 行の文字は切れずに収まる: ラベルの枠は `intrinsicContentSize`(文字だけ)より左右の余白の分だけ広い。それで測ると「メモ1」が
+/// 「メ…」に、副文字が「…」になっていた。
+@MainActor @Test func aRowShowsItsWholeTitleAndDetail() {
+    for item in [
+        CompletionItem(title: "メモ1", detail: "メモ", insertionText: "メモ1", symbol: "note.text"),
+        CompletionItem(title: "Inbox", detail: "H2", insertionText: "Inbox"),
+        CompletionItem(title: String(repeating: "長い題名", count: 8), detail: "ノート", insertionText: "x", symbol: "doc.text"),
+    ] {
+        let cell = CompletionCellView()
+        cell.configure(with: item)
+        let width = CompletionPanel.size(for: [item]).width
+        cell.frame = NSRect(x: 0, y: 0, width: width, height: CompletionPanel.rowHeight)
+        cell.layoutSubtreeIfNeeded()
+        let fields = cell.subviews.compactMap { $0 as? NSTextField }
+        let title = fields.first { $0.accessibilityIdentifier() == "CompletionTitle" }!
+        let detail = fields.first { $0.accessibilityIdentifier() == "CompletionDetail" }!
+        #expect(detail.frame.width >= detail.fittingSize.width, "\(item.title)")
+        if width < CompletionPanel.maximumWidth {
+            #expect(title.frame.width >= title.fittingSize.width, "\(item.title)")
+        }
+        #expect(detail.frame.maxX <= cell.bounds.width)
+    }
+}
+
 @MainActor @Test func markedTextWithAConversionSegmentStillFilters() {
     let provider = StubCompletionProvider()
     let textView = makeTextView(provider: provider)
