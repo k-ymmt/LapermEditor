@@ -111,4 +111,46 @@ import UIKit
     #expect(textView.textContainerInset.left == 172)
     #expect(textView.textContainer.size.width == 680)
 }
+
+@MainActor @Test func marginsAreMeasuredInTheWidthTheBarsLeaveFree() {
+    // ホストがビューをバーの下まで広げて `.always` にしたとき: 余白はバーが覆う左右を除いた幅で決める。
+    let controller = UIViewController()
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1200, height: 600))
+    window.rootViewController = controller
+    window.isHidden = false
+    defer { window.isHidden = true }
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 300, bottom: 0, right: 100)
+    let textView = MarkdownTextView()
+    var theme = textView.theme
+    theme.bodyFont = .systemFont(ofSize: 17)
+    textView.theme = theme
+    textView.margins = .readable
+    textView.showsLineNumbers = true
+    textView.contentInsetAdjustmentBehavior = .always
+    textView.frame = controller.view.bounds
+    controller.view.addSubview(textView)
+    window.layoutIfNeeded()
+    let bars = textView.adjustedContentInset
+    #expect(bars.left >= 300 && bars.right >= 100)
+    let free = 1200 - bars.left - bars.right
+    // 空いている幅の中で中央寄せ: (free − 40 × 17) / 2
+    let margin = ((free - 680) / 2).rounded(.up)
+    #expect(margin > 20)
+    #expect(textView.textContainerInset.left == margin)
+    #expect(textView.textContainerInset.right == margin)
+    #expect(textView.textContainer.size.width == free - margin * 2)
+    // ガターは左のバーの下ではなく、空いている幅の左端
+    #expect(textView.convert(textView.gutterView.frame, to: controller.view).minX == bars.left)
+
+    // バーが変わると決め直す
+    controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 300, bottom: 0, right: 300)
+    window.layoutIfNeeded()
+    textView.layoutIfNeeded()
+    let narrower = 1200 - textView.adjustedContentInset.left - textView.adjustedContentInset.right
+    #expect(narrower < free)
+    // 680pt に足りない幅: 左はガター、右は最小余白
+    #expect(textView.textContainerInset.left == LineNumberGutterView.width)
+    #expect(textView.textContainerInset.right == 20)
+    #expect(textView.textContainer.size.width == narrower - LineNumberGutterView.width - 20)
+}
 #endif

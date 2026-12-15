@@ -786,6 +786,19 @@ public final class MarkdownTextView: UITextView {
 
     private var gutterWidth: CGFloat { showsLineNumbers ? LineNumberGutterView.width : 0 }
 
+    /// 本文を置ける幅: ビューの幅から、バーが覆う左右(`adjustedContentInset`)を除く。ホストがビューを safe area の
+    /// 外(バーの下)まで広げて `contentInsetAdjustmentBehavior = .always` にすると左右にも付く。UITextView は
+    /// テキストコンテナの幅をこの幅から決めるので、余白も同じ幅で計算する(ビューの幅で中央寄せすると本文が狭くなる)。
+    private var unobscuredWidth: CGFloat {
+        max(0, bounds.width - adjustedContentInset.left - adjustedContentInset.right)
+    }
+
+    /// バーが出入りすると本文を置ける幅が変わるので、余白を決め直す。
+    public override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        setNeedsLayout()
+    }
+
     /// ガターの表示と `margins` から左右の `textContainerInset` を、ヘッダがあればその高さから上の inset を決める
     /// (ヘッダが無ければ上下は触らない: 利用側が設定した上余白を保つ)。
     /// 中央寄せはビュー幅に依るので、幅が変わる `layoutSubviews` からも呼ぶ。値が同じなら何もしない
@@ -793,7 +806,7 @@ public final class MarkdownTextView: UITextView {
     private func updateTextInsets() {
         gutter.isHidden = !showsLineNumbers
         let insets = margins.horizontalInsets(
-            viewWidth: bounds.width, gutterWidth: gutterWidth, fontSize: engine.theme.bodyFont.pointSize)
+            viewWidth: unobscuredWidth, gutterWidth: gutterWidth, fontSize: engine.theme.bodyFont.pointSize)
         var inset = textContainerInset
         inset.left = insets.leading
         inset.right = insets.trailing
@@ -816,7 +829,9 @@ public final class MarkdownTextView: UITextView {
         // キーボード追従のアニメーション中は通過範囲まで広げてコンテンツと一緒に動かす(ピン留めの
         // フレームは最終位置に置かれるので、途中のフレームで出発側の行番号が欠け、数字が本文とずれる)。
         let gutterRange = keyboardScrollTraversedBounds.map { bounds.union($0) } ?? bounds
-        gutter.frame = CGRect(x: bounds.minX, y: gutterRange.minY, width: gutterWidth, height: gutterRange.height)
+        // 左のバーの下ではなく、本文を置ける幅の左端に置く(サブビューはコンテンツ座標)。
+        gutter.frame = CGRect(
+            x: bounds.minX + adjustedContentInset.left, y: gutterRange.minY, width: gutterWidth, height: gutterRange.height)
         gutter.contentOffsetY = gutterRange.minY
         layoutHeader()
         if gutterNeedsViewportRefresh {
@@ -870,7 +885,7 @@ public final class MarkdownTextView: UITextView {
         guard let headerView else { return }
         let padding = textContainer.lineFragmentPadding
         let x = textContainerInset.left + padding
-        let width = max(0, bounds.width - x - textContainerInset.right - padding)
+        let width = max(0, unobscuredWidth - x - textContainerInset.right - padding)
         let frame = CGRect(x: x, y: 0, width: width, height: textContainerInset.top)
         if headerView.frame != frame { headerView.frame = frame }
     }

@@ -242,6 +242,11 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     before `super` (UITextView sizes the container from the inset in that pass). Toggling
     `showsLineNumbers` on a wide view leaves the insets unchanged, so the UIKit view re-runs the
     viewport layout on the next pass to refill the gutter.
+    A host may stretch the UIKit view under the bars of the screen and set
+    `contentInsetAdjustmentBehavior = .always`: UITextView then sizes the container from the width the
+    bars leave free (`adjustedContentInset` left and right), so the margins, the header and the gutter's
+    place are measured in that width (`unobscuredWidth`), and `adjustedContentInsetDidChange` asks for
+    a new layout.
   - `Sources/LapermEditor/UIKit/`: `MarkdownTextView: UITextView`, gutter as a viewport-pinned subview
     (text is inset via `textContainerInset.left`), overlays. Links open via the long-press edit menu
     ("Open Link", localized in `Resources/Localizable.xcstrings`) or Cmd+tap; Cmd+hover underlines
