@@ -128,6 +128,10 @@ enum HighlightMapper {
                     range = clampedSetextRange(range, heading: heading)
                 }
                 blockSpans.append(HighlightSpan(range: range, kind: .heading(level: heading.level)))
+                if markerLength == 0, let underline = setextUnderlineRange(of: range, heading: heading) {
+                    // Setext 見出しの下線 "===" / "---" は記号(見出しの文字ではない)。Live Preview では隠す
+                    appendConcealableMarker(underline)
+                }
                 if markerLength > 0 {
                     appendConcealableMarker(NSRange(location: range.location, length: markerLength))
                     // 閉じ側の "#" 列(CommonMark の optional closing sequence)。cmark の見出しレンジは
@@ -160,6 +164,25 @@ enum HighlightMapper {
             let newLength = min(NSMaxRange(range), contentsEnd) - range.location
             guard newLength < range.length else { return range }
             return NSRange(location: range.location, length: newLength)
+        }
+
+        /// Setext 見出しの下線行(行頭の最大 3 個の空白の後から、行末の空白の前まで)。見出しレンジ(クランプ済み)の
+        /// 最後の行が見出しの文字より後ろにあり、"=" か "-" だけでできているときだけ返す。
+        private func setextUnderlineRange(of range: NSRange, heading: Heading) -> NSRange? {
+            let childRanges = heading.children.compactMap { nsRange(of: $0) }
+            guard let textEnd = childRanges.map(NSMaxRange).max(), NSMaxRange(range) > textEnd else { return nil }
+            let lineStart = text.lineRange(for: NSRange(location: max(range.location, NSMaxRange(range) - 1), length: 0)).location
+            let line = lineContentRange(from: lineStart)
+            guard line.location >= textEnd else { return nil }
+            var start = line.location
+            var end = NSMaxRange(line)
+            while start < end, text.character(at: start) == 0x20 || text.character(at: start) == 0x09 { start += 1 }
+            while end > start, text.character(at: end - 1) == 0x20 || text.character(at: end - 1) == 0x09 { end -= 1 }
+            guard end > start else { return nil }
+            let first = text.character(at: start)
+            guard first == 0x3D || first == 0x2D else { return nil }
+            for i in start..<end where text.character(at: i) != first { return nil }
+            return NSRange(location: start, length: end - start)
         }
 
         mutating func visitCodeBlock(_ codeBlock: CodeBlock) {
@@ -236,6 +259,11 @@ enum HighlightMapper {
         mutating func visitThematicBreak(_ thematicBreak: ThematicBreak) {
             if let range = nsRange(of: thematicBreak), range.length > 0 {
                 blockSpans.append(HighlightSpan(range: range, kind: .thematicBreak))
+                // "---" / "***" / "___" の文字は記号。Live Preview では隠して罫線だけを見せる
+                // (文書直下のみ: リスト項目の中の "- ---" ではマーカーと重なる)
+                if thematicBreak.parent is Document {
+                    appendConcealableMarker(lineContentRange(from: range.location))
+                }
             }
         }
 

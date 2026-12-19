@@ -45,6 +45,19 @@ private func layoutFragments(in textView: MarkdownTextView) -> [NSTextLayoutFrag
     #expect(layoutFragments(in: textView).contains { $0 is ThematicBreakFragment })
 }
 
+@MainActor @Test func thematicBreakRuleSpansTheContainerWidth() throws {
+    let textView = MarkdownTextView()
+    textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    textView.string = "a\n\n---\n\nb"
+    textView.highlightAll()
+    let fragment = try #require(layoutFragments(in: textView).compactMap { $0 as? ThematicBreakFragment }.first)
+    let containerWidth = try #require(textView.textContainer?.size.width)
+    // 文字 "---" の幅ではなくコンテナの全幅(コンテナ左端 = -frame.minX から)
+    #expect(fragment.ruleRect.width == containerWidth)
+    #expect(fragment.ruleRect.minX == -fragment.layoutFragmentFrame.minX)
+    #expect(fragment.renderingSurfaceBounds.width >= containerWidth)
+}
+
 @MainActor @Test func editingIntoCodeBlockSwapsFragment() {
     let textView = MarkdownTextView()
     textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)

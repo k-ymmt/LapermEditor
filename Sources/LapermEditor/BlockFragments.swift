@@ -282,15 +282,30 @@ final class BlockquoteFragment: ReservingTextLayoutFragment {
 final class ThematicBreakFragment: ReservingTextLayoutFragment {
     var lineColor: PlatformColor = .lapermSeparator
 
+    /// 罫線を引く範囲(フラグメント原点基準)。コードブロックの背景と同じく、文字の幅ではなくテキストコンテナの
+    /// 全幅に引く(Live Preview では "---" の文字が隠れて文字幅がほぼ 0 になる)。y は "---" の行の中央
+    /// (行間ぶん上に入った余白で中心がずれないように)。
+    var ruleRect: CGRect {
+        let frame = layoutFragmentFrame
+        let width = CodeBlockFragment.backgroundWidth(
+            containerWidth: textLayoutManager?.textContainer?.size.width,
+            textRightEdge: frame.maxX)
+        let midY = textLineFragments.first?.typographicBounds.midY ?? frame.height / 2
+        return CGRect(x: -frame.minX, y: midY - 0.5, width: width, height: 1)
+    }
+
+    /// 描画面を罫線まで広げる(UITextView はフラグメントごとの描画面をこの境界でクリップする)。
+    override var renderingSurfaceBounds: CGRect {
+        super.renderingSurfaceBounds.union(ruleRect)
+    }
+
     override func draw(at point: CGPoint, in context: CGContext) {
         context.saveGState()
-        let bounds = renderingSurfaceBounds.offsetBy(dx: point.x, dy: point.y)
-        // 罫線は "---" のテキスト行の中央に引く(行間ぶん上に入った余白で中心がずれないように)。
-        let midY = textLineFragments.first.map { point.y + $0.typographicBounds.midY } ?? bounds.midY
+        let rule = ruleRect.offsetBy(dx: point.x, dy: point.y)
         context.setStrokeColor(lineColor.cgColor)
         context.setLineWidth(1)
-        context.move(to: CGPoint(x: bounds.minX, y: midY))
-        context.addLine(to: CGPoint(x: bounds.maxX, y: midY))
+        context.move(to: CGPoint(x: rule.minX, y: rule.midY))
+        context.addLine(to: CGPoint(x: rule.maxX, y: rule.midY))
         context.strokePath()
         context.restoreGState()
         super.draw(at: point, in: context)

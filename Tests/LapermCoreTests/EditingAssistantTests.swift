@@ -377,3 +377,114 @@ private func deleteBackward(_ text: String, selection: NSRange) -> EditCommand? 
     #expect(command?.replacementString == "\t- item")
     #expect(command?.selectedRange == NSRange(location: 5, length: 0))
 }
+
+// MARK: - 引用の継続
+
+private func applied(_ text: String, _ command: EditCommand?) -> String? {
+    guard let command else { return nil }
+    return (text as NSString).replacingCharacters(in: command.replacementRange, with: command.replacementString)
+}
+
+@Test func continuesBlockquote() {
+    #expect(newline("> quote", caret: 7)?.replacementString == "\n> ")
+    #expect(newline("> > nested", caret: 10)?.replacementString == "\n> > ")
+    // 記号の後ろの空白は書かれたまま引き継ぐ
+    #expect(newline(">quote", caret: 6)?.replacementString == "\n>")
+}
+
+@Test func emptyBlockquoteLineLeavesOneLevel() {
+    let single = newline("> a\n> ", caret: 6)
+    #expect(applied("> a\n> ", single) == "> a\n")
+    #expect(single?.selectedRange == NSRange(location: 4, length: 0))
+    #expect(applied("> > a\n> > ", newline("> > a\n> > ", caret: 10)) == "> > a\n> ")
+}
+
+@Test func caretInsideQuoteMarkerKeepsDefaultNewline() {
+    #expect(newline("> quote", caret: 1) == nil)
+}
+
+@Test func continuesListInsideBlockquote() {
+    #expect(newline("> - item", caret: 8)?.replacementString == "\n> - ")
+    #expect(newline("> 1. one", caret: 8)?.replacementString == "\n> 2. ")
+    // 空項目の脱出では引用の記号を残す
+    #expect(applied("> - a\n> - ", newline("> - a\n> - ", caret: 10)) == "> - a\n> ")
+}
+
+// MARK: - コードブロックの字下げ
+
+@Test func newlineKeepingIndentCopiesLeadingWhitespace() {
+    let command = EditingAssistant.newlineKeepingIndent(
+        text: "    let a = 1", selection: NSRange(location: 13, length: 0))
+    #expect(command?.replacementString == "\n    ")
+    #expect(command?.selectedRange == NSRange(location: 18, length: 0))
+    #expect(EditingAssistant.newlineKeepingIndent(
+        text: "\tx", selection: NSRange(location: 2, length: 0))?.replacementString == "\n\t")
+    // 字下げの途中ならカーソルより前の分だけ
+    #expect(EditingAssistant.newlineKeepingIndent(
+        text: "    x", selection: NSRange(location: 2, length: 0))?.replacementString == "\n  ")
+    #expect(EditingAssistant.newlineKeepingIndent(
+        text: "x", selection: NSRange(location: 1, length: 0)) == nil)
+}
+
+// MARK: - 番号付きリストのネストの振り直し
+
+@Test func indentingOrderedItemRestartsNumbering() {
+    let text = "1. one\n2. two\n3. sub"
+    #expect(applied(text, indent(text, selection: NSRange(location: 19, length: 0))) == "1. one\n2. two\n    1. sub")
+}
+
+@Test func indentingOrderedItemContinuesSiblingNumbering() {
+    let text = "1. one\n    1. a\n2. b"
+    let result = applied(text, indent(text, selection: NSRange(location: 19, length: 0)))
+    // 深くした先の直前の項目 "    1. a" の続きの番号になる
+    #expect(result == "1. one\n    1. a\n    2. b")
+}
+
+@Test func indentingSeveralOrderedItemsNumbersThemInOrder() {
+    let text = "1. one\n2. a\n3. b"
+    let command = indent(text, selection: NSRange(location: 8, length: 7))
+    #expect(applied(text, command) == "1. one\n    1. a\n    2. b")
+}
+
+@Test func indentingOrderedItemKeepsCaretInContent() {
+    let text = "1. one\n10. ten"
+    let command = indent(text, selection: NSRange(location: 14, length: 0))
+    #expect(applied(text, command) == "1. one\n    1. ten")
+    // "10" → "1" で 1 文字減り、インデントで 4 文字増える
+    #expect(command?.selectedRange == NSRange(location: 17, length: 0))
+}
+
+@Test func indentingListItemInsideQuoteIndentsAfterTheMarker() {
+    let text = "> - a\n> - b"
+    #expect(applied(text, indent(text, selection: NSRange(location: 11, length: 0))) == "> - a\n>     - b")
+    #expect(applied("> - a\n>     - b", outdent("> - a\n>     - b", selection: NSRange(location: 15, length: 0)))
+        == "> - a\n> - b")
+}
+
+// MARK: - マーカーの削除
+
+private func deleteMarker(_ text: String, caret: Int) -> EditCommand? {
+    EditingAssistant.deleteMarker(text: text as NSString, selection: NSRange(location: caret, length: 0))
+}
+
+@Test func backspaceAtItemContentStartRemovesMarker() {
+    #expect(applied("- ", deleteMarker("- ", caret: 2)) == "")
+    #expect(applied("- item", deleteMarker("- item", caret: 2)) == "item")
+    #expect(applied("  - [ ] task", deleteMarker("  - [ ] task", caret: 8)) == "  task")
+    #expect(applied("1. one", deleteMarker("1. one", caret: 3)) == "one")
+    #expect(deleteMarker("- ", caret: 2)?.selectedRange == NSRange(location: 0, length: 0))
+}
+
+@Test func backspaceElsewhereIsDefault() {
+    #expect(deleteMarker("- item", caret: 3) == nil)
+    #expect(deleteMarker("- item", caret: 1) == nil)
+    #expect(deleteMarker("plain", caret: 2) == nil)
+    #expect(deleteMarker("", caret: 0) == nil)
+}
+
+@Test func backspaceAtQuoteContentStartRemovesOneLevel() {
+    #expect(applied("> quote", deleteMarker("> quote", caret: 2)) == "quote")
+    #expect(applied("> > a", deleteMarker("> > a", caret: 4)) == "> a")
+    // 引用の中のリストはリストのマーカーが先
+    #expect(applied("> - a", deleteMarker("> - a", caret: 4)) == "> a")
+}

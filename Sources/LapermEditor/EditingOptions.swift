@@ -1,6 +1,7 @@
 /// 編集支援機能の個別 ON/OFF 設定。デフォルトは全機能有効。
 public struct EditingOptions: Equatable, Sendable {
-    /// Enter でリスト項目を自動継続する(空項目では脱出)
+    /// Enter でリスト項目・引用を自動継続する(空項目では脱出)。コードブロックの中では行頭の字下げを引き継ぐ。
+    /// リスト項目の本文の先頭での Backspace はマーカーごと(引用の行では引用の記号を 1 段)消す
     public var continuesLists: Bool
     /// チェックボックスのクリックでチェック状態を切り替える
     public var togglesCheckboxOnClick: Bool

@@ -133,10 +133,16 @@ final class FoldingController: NSObject {
 
     /// didProcessEditing(.editedCharacters)からの座標追従。
     /// 本体と交差する編集は折畳を破棄(自動展開)し、旧本体を無効化対象へ載せる。
-    func noteEdit(editedRange: NSRange, changeInLength delta: Int) {
+    func noteEdit(editedRange: NSRange, changeInLength delta: Int, documentLength: Int? = nil) {
         let preEdit = NSRange(
             location: editedRange.location,
             length: max(0, editedRange.length - delta))
+        // アウトラインも次のパースまで編集に追従させる(IME の変換中はパースが止まるので、ずらさないと
+        // 変換中の行より下の見出しのシェブロンが消えたり、隣の行に出たりする)
+        if !outline.isEmpty {
+            let oldLength = documentLength.map { $0 - delta }
+            outline = outline.map { $0.shifted(byEditAt: preEdit, changeInLength: delta, oldDocumentLength: oldLength) }
+        }
         // 溜まっている無効化レンジも編集分シフトする(Highlighter.noteEdit と同じ規約:
         // 交差したら編集レンジと合併して拡張)
         pendingDirtyRanges = pendingDirtyRanges.map { range in
@@ -179,3 +185,33 @@ extension FoldingController: NSTextContentStorageDelegate {
     }
 }
 
+
+extension OutlineItem {
+    /// 編集(編集前座標の `preEdit` を `delta` だけ伸縮)後の位置へずらしたもの。次のパースまでの近似。
+    /// 本体は先頭(見出しの次の行頭)への挿入で伸び、文書末で終わる本体は末尾への挿入でも伸びる
+    /// (見出しの次の行で入力し始めた文字は本体に入る)。見出しの行で入力した文字は本体に入れない。
+    func shifted(byEditAt preEdit: NSRange, changeInLength delta: Int, oldDocumentLength: Int?) -> OutlineItem {
+        func shift(_ range: NSRange, growsAtStart: Bool, growsAtEnd: Bool) -> NSRange {
+            let start = range.location
+            let end = NSMaxRange(range)
+            let editEnd = NSMaxRange(preEdit)
+            let insertsAtStart = preEdit.length == 0 && preEdit.location == start
+            if editEnd <= start, !(growsAtStart && insertsAtStart) {
+                return NSRange(location: max(0, start + delta), length: range.length)
+            }
+            if preEdit.location >= end, !(growsAtEnd && preEdit.location == end) {
+                return range
+            }
+            let newStart = min(start, preEdit.location)
+            let newEnd = max(end, editEnd) + delta
+            return NSRange(location: newStart, length: max(0, newEnd - newStart))
+        }
+        let sectionEndsDocument = oldDocumentLength.map { NSMaxRange(sectionRange) == $0 } ?? false
+        var item = self
+        item.headingRange = shift(headingRange, growsAtStart: false, growsAtEnd: false)
+        item.sectionRange = shift(sectionRange, growsAtStart: false, growsAtEnd: sectionEndsDocument)
+        item.bodyRange = shift(
+            bodyRange, growsAtStart: bodyRange.location > NSMaxRange(headingRange), growsAtEnd: sectionEndsDocument)
+        return item
+    }
+}

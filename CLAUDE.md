@@ -182,6 +182,22 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     are logged as a hash and errors as domain + code: a URL can carry a signature. Overlay frames start at
     `MarkdownEditorEngine.reservationTop(of:)`, which ignores the empty extra line TextKit 2 adds after a trailing newline
     (it lies below the reservation).
+  - Typing attributes (shared): after every highlight and every selection change, `MarkdownEditorEngine.refreshTypingAttributes()`
+    sets the text view's typing attributes to what `Highlighter.typingAttributes(at:in:updating:)` says the next character
+    at the caret will get from the plan (body font / paragraph style, plus the styles of the spans the insertion joins:
+    inside a span, or at the end of an ATX heading / a block line; never after a closing marker, after a Setext underline
+    or on the line after a heading; colours too on UIKit, where they live in the storage). IME marked text is drawn with
+    the typing attributes and the highlight waits for the commit, so without this `## ` + composition showed body size and
+    the line after a heading composed at heading size on iOS. Left alone while marked text exists.
+  - Editing assistance (`EditingAssistant`, line-based, no parser): Return continues list items and `> ` quotes (also
+    `> - item`; an empty item / quote line leaves one level), Backspace at an item's content start removes the marker
+    (on a quote line one `>`), Tab renumbers an ordered item to follow the previous item at the new depth, or to 1
+    (CommonMark: a list not starting at 1 cannot interrupt a paragraph). The views go through
+    `MarkdownEditorEngine.newlineCommand` / `indentCommand` / `deleteMarkerCommand` / `toggleCheckboxCommand`, which use
+    the plan's `codeBlocks`: inside a code block Return keeps the line's indentation and nothing else applies.
+  - Live Preview conceals thematic-break characters (top-level only) and Setext underlines too; `ThematicBreakFragment`
+    draws the rule across the container width. `FoldingController.noteEdit` shifts the outline until the next parse
+    (the parse waits for IME commits, and stale positions put gutter chevrons on the wrong line).
   - Names hosts match against the parser: `WikiLinkReference.canLink(target:heading:isEmbed:)` (runs the real parser on the
     link, so completion candidates never drift from it) and `Sequence<OutlineItem>.first(named:)` /
     `MarkdownEditorProxy.scrollToHeading(named:)` (current outline only; waiting for another document's outline is the host's

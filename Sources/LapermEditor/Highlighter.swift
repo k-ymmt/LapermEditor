@@ -479,6 +479,70 @@ public final class Highlighter {
         return result
     }
 
+    // MARK: - 入力属性
+
+    /// `location` に打つ文字が次のハイライトで受け取る属性(フォント・段落スタイル・打ち消し線、iOS では色も)を
+    /// `current`(ビューの今の typingAttributes)に重ねて返す。それ以外のキーはそのまま残す。
+    ///
+    /// テキストビューは入力属性を「直前の文字の属性」から取るので、見出しの行末で改行した次の行や閉じ記号の直後では
+    /// 見出しのフォントや Syntax Marker の色を引き継ぐ。打鍵なら直後のハイライトで直るが、IME の変換中はハイライトを
+    /// 見送るので、未確定の文字が確定まで誤った装飾で表示される。逆に `## ` の直後では本文の属性のまま変換が始まり、
+    /// 確定で見出しの大きさに跳ねる。計画から「そこに入る文字の装飾」を求めて入力属性にしておけば、どちらも起きない。
+    public func typingAttributes(
+        at location: Int, in text: NSString, updating current: [NSAttributedString.Key: Any]
+    ) -> [NSAttributedString.Key: Any] {
+        var result = current
+        result[.font] = theme.bodyFont
+        result[.paragraphStyle] = theme.baseParagraphStyle ?? NSParagraphStyle.default
+        result[.strikethroughStyle] = nil
+        result[.strikethroughColor] = nil
+        #if canImport(UIKit) && !canImport(AppKit)
+        result[.foregroundColor] = theme.bodyColor
+        #endif
+        guard location >= 0, location <= text.length else { return result }
+        let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
+        for span in currentPlan.spans where Self.insertion(at: location, lineStart: lineStart, joins: span, in: text) {
+            for (key, value) in storageAttributes(for: span.kind) { result[key] = value }
+            let traits = theme.addedFontTraits(for: span.kind)
+            if !traits.isEmpty {
+                let font = (result[.font] as? PlatformFont) ?? theme.bodyFont
+                result[.font] = font.lapermAdding(traits)
+            }
+            #if canImport(UIKit) && !canImport(AppKit)
+            for (key, value) in renderingAttributes(for: span.kind) { result[key] = value }
+            #endif
+        }
+        return result
+    }
+
+    /// `location` に挿入した文字が、次のパースでも `span` の装飾を受けるか。
+    /// - 記号(`#`、`**`、リストの `-`、水平線)は引き継がない: 記号の直後に打った文字は本文。
+    /// - ATX 見出しは同じ行の見出しの開始より後なら行末まで(`## ` の直後、行末の空白の後ろも見出しの本文になる)。
+    /// - ブロック(引用・コードブロック・表・完了タスクなど)は内側か、内容の末尾(改行の直後ではない)。
+    /// - インライン(強調・コード・リンクなど)は内側だけ: 閉じ記号の直後は外。
+    static func insertion(at location: Int, lineStart: Int, joins span: HighlightSpan, in text: NSString) -> Bool {
+        let range = span.range
+        guard location > range.location else { return false }
+        let end = NSMaxRange(range)
+        switch span.kind {
+        case .syntaxMarker, .listMarker, .thematicBreak:
+            return false
+        case .heading:
+            if location < end { return true }
+            // ATX 見出し(1 行)の行末まで。Setext 見出し(下線の行で終わる)の後ろは見出しではない。
+            return range.location >= lineStart
+        case .blockquote, .codeBlock, .table, .tableHeader, .taskChecked, .frontMatter:
+            if location < end { return true }
+            return location == end && location <= text.length && !Self.isNewline(text.character(at: location - 1))
+        case .emphasis, .strong, .inlineCode, .link, .wikiLink, .image, .strikethrough, .frontMatterKey:
+            return location < end
+        }
+    }
+
+    private static func isNewline(_ character: unichar) -> Bool {
+        character == 0x0A || character == 0x0D
+    }
+
     /// 編集がまだパース・適用されていない(次の flush を待っている)。
     public var hasPendingEdits: Bool { !pendingEditedRanges.isEmpty }
 

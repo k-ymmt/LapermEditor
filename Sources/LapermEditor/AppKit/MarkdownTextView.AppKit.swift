@@ -756,6 +756,7 @@ public final class MarkdownTextView: NSTextView {
         updateInsertionPointOverlay()
         engine.autoExpandFolds(atSelectedRanges: selectedRanges.map(\.rangeValue))
         engine.selectionDidChangeForLivePreview()
+        engine.refreshTypingAttributes()
     }
 
     public override func didChangeText() {
@@ -894,8 +895,7 @@ public final class MarkdownTextView: NSTextView {
 
     public override func insertNewline(_ sender: Any?) {
         if editingOptions.continuesLists,
-            let command = EditingAssistant.newline(
-                text: string as NSString, selection: selectedRange()),
+            let command = engine.newlineCommand(text: string as NSString, selection: selectedRange()),
             perform(command) {
             return
         }
@@ -904,8 +904,7 @@ public final class MarkdownTextView: NSTextView {
 
     public override func insertTab(_ sender: Any?) {
         if editingOptions.indentsListItems,
-            let command = EditingAssistant.indent(
-                text: string as NSString, selection: selectedRange()),
+            let command = engine.indentCommand(text: string as NSString, selection: selectedRange(), outdent: false),
             perform(command) {
             return
         }
@@ -914,8 +913,7 @@ public final class MarkdownTextView: NSTextView {
 
     public override func insertBacktab(_ sender: Any?) {
         if editingOptions.indentsListItems,
-            let command = EditingAssistant.outdent(
-                text: string as NSString, selection: selectedRange()),
+            let command = engine.indentCommand(text: string as NSString, selection: selectedRange(), outdent: true),
             perform(command) {
             return
         }
@@ -978,6 +976,12 @@ public final class MarkdownTextView: NSTextView {
         if editingOptions.completesPairs, !hasMarkedText(),
             let command = EditingAssistant.deleteBackward(
                 text: string as NSString, selection: selectedRange()),
+            perform(command) {
+            return
+        }
+        // リスト項目の本文の先頭で Backspace したらマーカーごと消す(引用の行なら引用の記号を 1 段)
+        if editingOptions.continuesLists, !hasMarkedText(),
+            let command = engine.deleteMarkerCommand(text: string as NSString, selection: selectedRange()),
             perform(command) {
             return
         }
@@ -1149,8 +1153,7 @@ public final class MarkdownTextView: NSTextView {
     /// mouseDown から分離してあるのはテストで座標を直接渡せるようにするため。
     func toggleCheckbox(atPoint point: NSPoint) -> Bool {
         let offset = characterIndexForInsertion(at: point)
-        guard let command = EditingAssistant.toggleCheckbox(
-            text: string as NSString, at: offset) else { return false }
+        guard let command = engine.toggleCheckboxCommand(text: string as NSString, at: offset) else { return false }
         // 同長 1 文字の置換なので選択座標はずれない — 適用前の選択を復元する
         let selectionBefore = selectedRanges
         guard perform(command) else { return false }
@@ -1351,6 +1354,10 @@ extension MarkdownTextView: MarkdownEditorHost {
     var editorLayoutManager: NSTextLayoutManager? { textLayoutManager }
     var editorText: String { string }
     var editorHasMarkedText: Bool { hasMarkedText() }
+    var editorTypingAttributes: [NSAttributedString.Key: Any] {
+        get { typingAttributes }
+        set { typingAttributes = newValue }
+    }
     var editorTextContainerOrigin: CGPoint { textContainerOrigin }
     var editorLineFragmentPadding: CGFloat { textContainer?.lineFragmentPadding ?? 0 }
 

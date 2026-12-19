@@ -31,6 +31,8 @@ protocol MarkdownEditorHost: AnyObject {
     var editorSelectedRanges: [NSRange] { get }
     /// 選択範囲を差し替える(折畳で隠れた領域からキャレットを退避させるために使う)
     func editorSelect(_ range: NSRange)
+    /// 次に打つ文字の属性(NSTextView / UITextView の typingAttributes)
+    var editorTypingAttributes: [NSAttributedString.Key: Any] { get set }
 }
 
 /// AppKit / UIKit の MarkdownTextView が共有する編集ロジック。
@@ -243,7 +245,54 @@ final class MarkdownEditorEngine: NSObject {
         updateLinkPreviews()
         syncFolding()
         updateImagePreviews()
+        refreshTypingAttributes()
         host?.editorDidResync()
+    }
+
+    // MARK: - 編集支援(コードブロックの判定)
+
+    /// `location` がコードブロック(フェンスの中・インデントのコード)の中か。今の計画で判定する。
+    /// `EditingAssistant` は行単位の走査なので、コードの `- ` や `[ ]` もリスト・チェックボックスに見える。
+    func isInCodeBlock(_ location: Int) -> Bool {
+        highlighter.currentPlan.codeBlocks.contains { block in
+            location > block.range.location && location <= NSMaxRange(block.range)
+        }
+    }
+
+    /// Enter: コードブロックの中なら行頭の字下げを引き継ぎ、外ならリスト・引用を継続する。
+    func newlineCommand(text: NSString, selection: NSRange) -> EditCommand? {
+        isInCodeBlock(selection.location)
+            ? EditingAssistant.newlineKeepingIndent(text: text, selection: selection)
+            : EditingAssistant.newline(text: text, selection: selection)
+    }
+
+    /// Tab / Shift+Tab: リスト項目のネスト。コードブロックの中では nil(タブをそのまま入れる)。
+    func indentCommand(text: NSString, selection: NSRange, outdent: Bool) -> EditCommand? {
+        guard !isInCodeBlock(selection.location) else { return nil }
+        return outdent
+            ? EditingAssistant.outdent(text: text, selection: selection)
+            : EditingAssistant.indent(text: text, selection: selection)
+    }
+
+    /// Backspace: リストのマーカー・引用の記号を消す。コードブロックの中では nil。
+    func deleteMarkerCommand(text: NSString, selection: NSRange) -> EditCommand? {
+        guard !isInCodeBlock(selection.location) else { return nil }
+        return EditingAssistant.deleteMarker(text: text, selection: selection)
+    }
+
+    /// クリック / タップ: チェックボックスのトグル。コードブロックの中の `[ ]` はトグルしない。
+    func toggleCheckboxCommand(text: NSString, at offset: Int) -> EditCommand? {
+        guard !isInCodeBlock(offset) else { return nil }
+        return EditingAssistant.toggleCheckbox(text: text, at: offset)
+    }
+
+    /// 入力属性を、キャレットに打つ文字が次のハイライトで受け取る装飾にそろえる(`Highlighter.typingAttributes`)。
+    /// ビューの選択変更フック(テキストビュー自身が直前の文字から入力属性を取り直した後)とハイライトの適用後に呼ぶ。
+    /// IME の変換中は触らない(未確定の文字の属性はセッションが持つ。確定後の flush で改めてそろえる)。
+    func refreshTypingAttributes() {
+        guard let host, !host.editorHasMarkedText, let selection = host.editorSelectedRanges.first else { return }
+        host.editorTypingAttributes = highlighter.typingAttributes(
+            at: selection.location, in: documentString, updating: host.editorTypingAttributes)
     }
 
     private func notifyHighlightPlanChange() {
@@ -1331,7 +1380,7 @@ extension MarkdownEditorEngine: NSTextStorageDelegate {
         guard editedMask.contains(.editedCharacters) else { return }
         lineIndex = nil
         highlighter.noteEdit(editedRange: editedRange, changeInLength: delta)
-        foldingController.noteEdit(editedRange: editedRange, changeInLength: delta)
+        foldingController.noteEdit(editedRange: editedRange, changeInLength: delta, documentLength: documentLength)
         fragmentProvider.noteEdit(editedRange: editedRange, changeInLength: delta)
         livePreview.noteEdit(editedRange: editedRange, changeInLength: delta)
         frontMatter.noteEdit(editedRange: editedRange, changeInLength: delta)

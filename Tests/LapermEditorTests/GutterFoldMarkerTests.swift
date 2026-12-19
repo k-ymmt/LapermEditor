@@ -216,3 +216,40 @@ private func isSameColor(_ a: NSColor, _ b: NSColor) -> Bool {
     #expect(chevron.redComponent > 0.9 && chevron.alphaComponent == LineNumberGutterView.chevronAlpha)
 }
 #endif
+
+// MARK: - IME の変換中(パースが止まっている間)のシェブロン
+
+#if os(macOS)
+@MainActor
+private func composingTextView(_ markdown: String, caret: Int) -> MarkdownTextView {
+    let textView = MarkdownTextView()
+    textView.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    textView.string = markdown
+    textView.highlightAll()
+    textView.setSelectedRange(NSRange(location: caret, length: 0))
+    textView.setMarkedText(
+        "か", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    return textView
+}
+
+@MainActor @Test func chevronOfHeadingBelowFollowsCompositionAbove() {
+    // "## Bar" の行は変換中の "か" の分だけ下がる
+    let textView = composingTextView("## Foo\nbody\n\n## Bar\nx", caret: 12)
+    #expect(textView.hasMarkedText())
+    #expect(textView.engine.foldMarker(inParagraphFrom: 14, to: 21)?.headingLocation == 14)
+    // 変換中の行(旧 "## Bar" の位置を含む行)には出ない
+    #expect(textView.engine.foldMarker(inParagraphFrom: 12, to: 14) == nil)
+    #expect(textView.engine.foldMarker(inParagraphFrom: 0, to: 7)?.headingLocation == 0)
+}
+
+@MainActor @Test func chevronAppearsWhileComposingTheFirstBodyLine() {
+    // 本体の無い最後の見出しの次の行で変換を始めると、見出しに本体ができる
+    let textView = composingTextView("## Foo\nbody\n## Bar\n", caret: 19)
+    #expect(textView.engine.foldMarker(inParagraphFrom: 12, to: 19)?.headingLocation == 12)
+}
+
+@MainActor @Test func typingOnTheHeadingLineDoesNotGiveItABody() {
+    let textView = composingTextView("## Foo\nbody\n## Bar", caret: 18)
+    #expect(textView.engine.foldMarker(inParagraphFrom: 12, to: 19) == nil)
+}
+#endif

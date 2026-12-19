@@ -45,10 +45,12 @@ private func ranges(of kind: SyntaxKind, in markdown: String) -> [NSRange] {
     #expect(!markers.contains(NSRange(location: 2, length: 3)))  // スペースを含めない
 }
 
-@Test func setextHeadingHasNoSyntaxMarker() {
+@Test func setextUnderlineIsTheOnlySyntaxMarker() {
     let md = "Title\n====="
     #expect(ranges(of: .heading(level: 1), in: md).count == 1)
-    #expect(ranges(of: .syntaxMarker, in: md).isEmpty)
+    #expect(ranges(of: .syntaxMarker, in: md) == [NSRange(location: 6, length: 5)])
+    // 行頭の空白・行末の空白は含めない
+    #expect(ranges(of: .syntaxMarker, in: "Title\n  ---  ") == [NSRange(location: 8, length: 3)])
 }
 
 @Test func setextHeadingRangeStopsAtUnderline() {
@@ -350,7 +352,8 @@ private func imageReferences(in markdown: String) -> [ImageReference] {
 @Test func setextHeadingStartingWithHashIsNotATX() {
     let md = "#hashtag\n=====\nbody"
     #expect(ranges(of: .heading(level: 1), in: md) == [NSRange(location: 0, length: 14)])
-    #expect(ranges(of: .syntaxMarker, in: md).isEmpty)
+    // "#" は ATX のマーカーではない。下線だけが記号
+    #expect(ranges(of: .syntaxMarker, in: md) == [NSRange(location: 9, length: 5)])
 }
 
 @Test func indentedFenceLinesAreMarkers() {
@@ -446,7 +449,14 @@ private func concealable(in markdown: String) -> [NSRange] {
     #expect(concealable(in: "```swift\nlet x = 1\n```").isEmpty)
     #expect(concealable(in: "- [ ] todo\n- [x] done").isEmpty)
     #expect(concealable(in: "| a | b |\n|---|---|\n| 1 | 2 |").isEmpty)
-    // Setext 見出し・インデント型コードブロックにもマーカーは無い
-    #expect(concealable(in: "Title\n=====").isEmpty)
+    // インデント型コードブロックにもマーカーは無い
     #expect(concealable(in: "para\n\n    code").isEmpty)
+}
+
+@Test func concealsSetextUnderlinesAndThematicBreaks() {
+    #expect(concealable(in: "Title\n=====") == [NSRange(location: 6, length: 5)])
+    #expect(concealable(in: "a\n\n***\n\nb") == [NSRange(location: 3, length: 3)])
+    #expect(concealable(in: "a\n\n- - -") == [NSRange(location: 3, length: 5)])
+    // リスト項目の中の水平線は隠さない(マーカーと重なる)
+    #expect(concealable(in: "- ***").isEmpty)
 }
