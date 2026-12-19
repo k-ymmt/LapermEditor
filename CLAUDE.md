@@ -196,7 +196,9 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     `MarkdownEditorEngine.newlineCommand` / `indentCommand` / `deleteMarkerCommand` / `toggleCheckboxCommand`, which use
     the plan's `codeBlocks`: inside a code block Return keeps the line's indentation and nothing else applies.
   - Live Preview conceals thematic-break characters (top-level only) and Setext underlines too; `ThematicBreakFragment`
-    draws the rule across the container width. `FoldingController.noteEdit` shifts the outline until the next parse
+    draws the rule across the container width. A hidden Setext underline collapses its whole line (no
+    `minimumLineHeight`, no line spacing; `MarkdownEditorEngine.setextUnderlines` passes them to the concealer as
+    `collapsing`), and `gutterLine(for:)` gives no number to a fragment under 1pt high. `FoldingController.noteEdit` shifts the outline until the next parse
     (the parse waits for IME commits, and stale positions put gutter chevrons on the wrong line).
   - Names hosts match against the parser: `WikiLinkReference.canLink(target:heading:isEmbed:)` (runs the real parser on the
     link, so completion candidates never drift from it) and `Sequence<OutlineItem>.first(named:)` /

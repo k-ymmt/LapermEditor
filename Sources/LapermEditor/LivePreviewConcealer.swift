@@ -33,6 +33,9 @@ final class LivePreviewConcealer {
     private(set) var markers: [NSRange] = []
     /// `markers` のうち、隠さずに「•」を表示する箇条書きの記号(1 文字)の開始位置。
     private var bulletLocations: Set<Int> = []
+    /// `markers` のうち、隠したら行ごと潰す記号(Setext 見出しの下線)の開始位置。下線の行は見出しのフォントで
+    /// 書かれているので、他の「全部マーカーの行」と同じく元の行の高さを残すと、見出しの下に見出しの高さの空行が開く。
+    private var collapsingLocations: Set<Int> = []
     /// 箇条書きの記号の代わりに表示する文字。
     static let bullet = "\u{2022}"
     /// 選択範囲が触れる段落のレンジ(文書座標、改行を含む)。キャレットだけなら 1 つ、選択範囲は
@@ -49,10 +52,12 @@ final class LivePreviewConcealer {
 
     /// パース確定後の同期。マーカー(と箇条書きの記号)の増減があった段落を無効化対象に載せる。
     /// `bullets` は 1 文字の箇条書きの記号(`-` `*` `+`)のレンジ。
-    func update(markers newMarkers: [NSRange], bullets: [NSRange] = []) {
+    /// `collapsing` は `newMarkers` のうち、隠したら行ごと潰す記号(Setext 見出しの下線)。
+    func update(markers newMarkers: [NSRange], bullets: [NSRange] = [], collapsing: [NSRange] = []) {
         let sorted = (newMarkers + bullets).sorted { $0.location < $1.location }
         let newBullets = Set(bullets.map(\.location))
-        guard sorted != markers || newBullets != bulletLocations else { return }
+        let newCollapsing = Set(collapsing.map(\.location))
+        guard sorted != markers || newBullets != bulletLocations || newCollapsing != collapsingLocations else { return }
         if isEnabled {
             let oldSet = Set(markers)
             let newSet = Set(sorted)
@@ -60,10 +65,17 @@ final class LivePreviewConcealer {
             pendingDirtyRanges += sorted.filter { !oldSet.contains($0) }
             // 同じレンジのまま箇条書きになった / でなくなった記号の段落も作り直す
             let flipped = newBullets.symmetricDifference(bulletLocations)
+                .union(newCollapsing.symmetricDifference(collapsingLocations))
             pendingDirtyRanges += sorted.filter { flipped.contains($0.location) && oldSet.contains($0) }
         }
         markers = sorted
         bulletLocations = newBullets
+        collapsingLocations = newCollapsing
+    }
+
+    /// `marker` が隠したら行ごと潰す記号(Setext 見出しの下線)か。
+    func collapsesLine(_ marker: NSRange) -> Bool {
+        collapsingLocations.contains(marker.location)
     }
 
     /// `marker` が箇条書きの記号(隠さずに「•」を表示する)か。
@@ -246,6 +258,7 @@ final class LivePreviewConcealer {
         let string = text.string as NSString
         var hiddenLength = 0
         var hidesTab = false
+        var collapses = true
         for marker in hidden {
             let clipped = NSIntersectionRange(marker, range)
             guard clipped.length > 0 else { continue }
@@ -257,6 +270,7 @@ final class LivePreviewConcealer {
             }
             text.addAttribute(.font, value: Self.hiddenFont, range: local)
             hiddenLength += clipped.length
+            if !collapsesLine(marker) { collapses = false }
             if string.rangeOfCharacter(from: .init(charactersIn: "\t"), options: [], range: local).location != NSNotFound {
                 hidesTab = true
             }
@@ -269,7 +283,12 @@ final class LivePreviewConcealer {
             // 見える文字が全部マーカーの段落(">" だけの引用行など)は、TextKit 2 が改行のフォントを
             // 行の高さに使わず 0 に潰れるので、隠す前の見える文字(改行を除く)のフォントから
             // 行の高さを求めて最低値として付ける。
-            if allHidden {
+            // ただし Setext 見出しの下線だけの行は行ごと潰す(見出しの下に空行を開けない)。行間も付けない。
+            if allHidden && collapses {
+                style.minimumLineHeight = 0
+                style.lineSpacing = 0
+                style.paragraphSpacingBefore = 0
+            } else if allHidden {
                 style.minimumLineHeight = Self.lineHeight(
                     of: original, in: NSRange(location: 0, length: max(visibleLength, 0)))
             }

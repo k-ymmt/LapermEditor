@@ -705,8 +705,25 @@ final class MarkdownEditorEngine: NSObject {
         let plan = highlighter.currentPlan
         // 1 文字のリストマーカーは箇条書きの記号(`-` `*` `+`)。番号付き(`1.` `1)`)は 2 文字以上
         let bullets = plan.spans.lazy.filter { $0.kind == .listMarker && $0.range.length == 1 }.map(\.range)
-        livePreview.update(markers: plan.concealableMarkers, bullets: Array(bullets))
+        livePreview.update(
+            markers: plan.concealableMarkers, bullets: Array(bullets),
+            collapsing: Self.setextUnderlines(in: plan, text: documentString))
         applyLivePreviewChanges()
+    }
+
+    /// 隠せるマーカーのうち Setext 見出しの下線("=" / "-" の列。見出しのスパンの中にあり、ATX の "#" ではないもの)。
+    static func setextUnderlines(in plan: HighlightPlan, text: NSString) -> [NSRange] {
+        let headings = plan.spans.compactMap { span -> NSRange? in
+            if case .heading = span.kind { return span.range }
+            return nil
+        }
+        guard !headings.isEmpty else { return [] }
+        return plan.concealableMarkers.filter { marker in
+            guard marker.length > 0, NSMaxRange(marker) <= text.length else { return false }
+            let first = text.character(at: marker.location)
+            guard first == 0x3D || first == 0x2D else { return false }
+            return headings.contains { NSIntersectionRange($0, marker) == marker }
+        }
     }
 
     /// マウスのボタンが押されている間(macOS の `mouseDown` の追跡ループ)。この間は選択やフォーカスの変化で段落を
@@ -1040,6 +1057,8 @@ final class MarkdownEditorEngine: NSObject {
         // 段落スタイルの paragraphSpacingBefore(コードブロック先頭の上余白)ぶん、
         // 最初のテキスト行はフラグメント上端より下から始まる。行番号は行に揃える。
         let frame = fragment.layoutFragmentFrame
+        // 潰れた行(Live Preview で隠した Setext 見出しの下線)には番号を出さない(前の行の番号に重なる)
+        guard frame.height >= 1 else { return nil }
         let firstLineTop = Self.firstTextLineTop(
             of: fragment, appliedLineSpacing: Self.appliedLineSpacing(at: offset, in: contentManager),
             isDocumentStart: fragment.rangeInElement.location.compare(contentManager.documentRange.location) == .orderedSame)

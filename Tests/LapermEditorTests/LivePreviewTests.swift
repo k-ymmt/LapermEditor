@@ -737,3 +737,57 @@ private final class RegenerationRefocuser {
     #expect(segmentFrame(of: NSRange(location: 0, length: 2), in: layoutManager).width > 5, "the pending regeneration is applied on release")
 }
 #endif
+
+// MARK: - Setext 見出しの下線
+
+#if os(macOS)
+@MainActor
+private func fragmentHeights(in textView: MarkdownTextView) -> [CGFloat] {
+    let layoutManager = textView.textLayoutManager!
+    layoutManager.ensureLayout(for: layoutManager.documentRange)
+    var heights: [CGFloat] = []
+    layoutManager.enumerateTextLayoutFragments(from: nil, options: []) { heights.append($0.layoutFragmentFrame.height); return true }
+    return heights
+}
+
+@MainActor @Test func hiddenSetextUnderlineCollapsesItsLine() {
+    let markdown = "Title\n=====\nbody\n"
+    let (window, textView) = makeFocusedTextView(markdown)
+    defer { withExtendedLifetime(window) {} }
+    textView.isLivePreviewEnabled = true
+    textView.setSelectedRange(NSRange(location: 14, length: 0))   // "body" の行
+    let hidden = fragmentHeights(in: textView)
+    #expect(hidden.count >= 3)
+    // 下線の行は潰れる(見出しの高さの空行を残さない)
+    #expect(hidden[1] < 1, "\(hidden)")
+    // 潰れた行には行番号を出さない(前の行の番号に重なる)
+    let layoutManager = textView.textLayoutManager!
+    var numbers: [Int] = []
+    layoutManager.enumerateTextLayoutFragments(from: nil, options: []) { fragment in
+        if let line = textView.engine.gutterLine(for: fragment) { numbers.append(line.number) }
+        return true
+    }
+    #expect(!numbers.contains(2), "\(numbers)")
+    #expect(numbers.prefix(2) == [1, 3])
+    // キャレットを下線の行へ: 記号が見えて、見出しの高さに戻る
+    textView.setSelectedRange(NSRange(location: 8, length: 0))
+    let shown = fragmentHeights(in: textView)
+    #expect(shown[1] > 10, "\(shown)")
+}
+
+@MainActor @Test func hiddenThematicBreakKeepsItsLine() {
+    // 水平線の行は潰さない(罫線を描く場所)
+    let markdown = "a\n\n---\n\nbody\n"
+    let (window, textView) = makeFocusedTextView(markdown)
+    defer { withExtendedLifetime(window) {} }
+    textView.isLivePreviewEnabled = true
+    textView.setSelectedRange(NSRange(location: 8, length: 0))
+    #expect(fragmentHeights(in: textView)[2] > 10)
+}
+
+@MainActor @Test func setextUnderlinesAreTheConcealableMarkersInsideHeadings() {
+    let text = "Title\n=====\n\n# A #\n\nx\n\n---\n" as NSString
+    let plan = MarkdownParser().highlightPlan(for: text as String)
+    #expect(MarkdownEditorEngine.setextUnderlines(in: plan, text: text) == [NSRange(location: 6, length: 5)])
+}
+#endif
