@@ -539,6 +539,7 @@ final class MarkdownEditorEngine: NSObject {
     private func refreshCodeBlockInputs() {
         guard let host else { return }
         codeBlocks.selectionDidChange(host.editorSelectedRanges)
+        codeBlocks.lineFragmentPaddingDidChange(host.editorLineFragmentPadding)
         codeBlocks.containerWidthDidChange(frontMatterTableWidth(host))
     }
 
@@ -1169,7 +1170,8 @@ final class MarkdownEditorEngine: NSObject {
                 applyTableChanges()
             }
             if codeBlocks.isEnabled, let host {
-                codeBlocks.containerWidthDidChange(frontMatterTableWidth(host))
+                codeBlocks.lineFragmentPaddingDidChange(host.editorLineFragmentPadding)
+        codeBlocks.containerWidthDidChange(frontMatterTableWidth(host))
                 applyCodeBlockChanges()
             }
             if linkPreviews.isEnabled, let host {

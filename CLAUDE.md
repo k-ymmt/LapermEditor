@@ -139,7 +139,10 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     copy) right-aligned, then the content lines (`CodeBlockPreviewModel`: language + lines with `displayOffset` /
     `lineEndOffset` relative to the block start; `copyText` joins them) laid out and hit-tested by one TextKit 1 stack
     (`CodeBlockPreviewLayout.TextLayout`, code font / colour from the Theme's `codeBlock` style, word wrap, Theme line
-    spacing; `==` is identity because it is rebuilt only for a new model / width / appearance). Expanded = Source look,
+    spacing; `==` is identity because it is rebuilt only for a new model / width / appearance), inset left and right by
+    `Appearance.textInset` = the view's `lineFragmentPadding` (fed by the engine through
+    `BlockPreviewController.lineFragmentPaddingDidChange`), so the collapsed code starts at the same x as the expanded
+    Source text; the label and button keep `horizontalPadding` 8pt from the right edge. Expanded = Source look,
     exempt from line-level concealing. A click / tap (`MarkdownTextView.expandCodeBlock(atPoint:)` after
     `copyCodeBlock(atPoint:)`, via `MarkdownEditorEngine.codeBlockCaretRange` / `codeBlockCopyTarget`; on iOS
     `shouldInterceptTap` claims touches over the box and the button) puts the caret at the character nearest the point

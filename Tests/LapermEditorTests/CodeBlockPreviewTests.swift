@@ -589,3 +589,26 @@ private func layoutFragments(_ textView: MarkdownTextView) -> [NSTextLayoutFragm
     #expect(textView.codeBlockPreviewController.collapsedLocations == [0])
 }
 #endif
+
+// MARK: - 折りたたみと展開で文字の位置がそろう
+
+#if os(macOS)
+@MainActor @Test func collapsedCodeStartsWhereTheExpandedCodeStarts() throws {
+    let (window, textView) = makeFocusedTextView(sample)
+    defer { withExtendedLifetime(window) {} }
+    textView.setSelectedRange(NSRange(location: 48, length: 0))  // after: 折りたたむ
+    textView.layoutSubtreeIfNeeded()
+    textView.textLayoutManager!.textViewportLayoutController.layoutViewport()
+    let entry = try #require(textView.debugCodeBlockEntries.first)
+    let text = entry.layout.text
+    let glyph = text.layoutManager.boundingRect(forGlyphRange: NSRange(location: 0, length: 1), in: text.container)
+    let collapsedX = entry.frame.minX + entry.layout.contentFrame.minX + glyph.minX
+
+    textView.setSelectedRange(NSRange(location: 22, length: 0))  // "let" の行: 展開する
+    textView.layoutSubtreeIfNeeded()
+    let layoutManager = textView.textLayoutManager!
+    let segment = segmentFrame(of: NSRange(location: 22, length: 1), in: layoutManager)
+    let expandedX = segment.minX + textView.textContainerOrigin.x
+    #expect(abs(collapsedX - expandedX) < 0.5, "collapsed \(collapsedX) vs expanded \(expandedX)")
+}
+#endif

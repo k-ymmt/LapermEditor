@@ -36,6 +36,12 @@ protocol BlockPreviewLayout: Equatable {
 /// テーマから引く見た目。
 protocol BlockPreviewAppearance: Equatable {
     init(theme: MarkdownTheme)
+    /// `lineFragmentPadding` はテキストビューの行の左右パディング(Source の文字の左端)。既定は無視する。
+    init(theme: MarkdownTheme, lineFragmentPadding: CGFloat)
+}
+
+extension BlockPreviewAppearance {
+    init(theme: MarkdownTheme, lineFragmentPadding: CGFloat) { self.init(theme: theme) }
 }
 
 /// 折りたたむブロック 1 つの材料(パース結果 + 内容のモデルのキャッシュ)。具体の折りたたみ(テーブル / コードブロック)
@@ -108,6 +114,8 @@ final class BlockPreviewController<Source: BlockPreviewSource> {
     private(set) var isEditorFocused = true
     private(set) var selectedRanges: [NSRange] = []
     private(set) var containerWidth: CGFloat = 0
+    /// テキストビューの行の左右パディング(`NSTextContainer.lineFragmentPadding`、既定 5)。見た目(`Appearance`)に渡す。
+    private(set) var lineFragmentPadding: CGFloat = 5
     private(set) var appearance: Appearance
     private(set) var theme: MarkdownTheme
     private(set) var themeGeneration = 0
@@ -132,7 +140,7 @@ final class BlockPreviewController<Source: BlockPreviewSource> {
 
     init(theme: MarkdownTheme) {
         self.theme = theme
-        appearance = Appearance(theme: theme)
+        appearance = Appearance(theme: theme, lineFragmentPadding: lineFragmentPadding)
     }
 
     /// モデルにあるブロック(折りたたみ候補。テスト用)。
@@ -238,12 +246,22 @@ final class BlockPreviewController<Source: BlockPreviewSource> {
         present()
     }
 
+    /// テキストビューの行の左右パディングの変更。見た目が変わればレイアウトを作り直す。
+    func lineFragmentPaddingDidChange(_ padding: CGFloat) {
+        guard padding != lineFragmentPadding else { return }
+        lineFragmentPadding = padding
+        let newAppearance = Appearance(theme: theme, lineFragmentPadding: padding)
+        guard newAppearance != appearance else { return }
+        appearance = newAppearance
+        present()
+    }
+
     /// テーマの変更。内容(色・フォント)は次の `update` で作り直す(エンジンはテーマ変更のあと再同期する)。
     func themeDidChange(_ newTheme: MarkdownTheme) {
         guard newTheme != theme else { return }
         theme = newTheme
         themeGeneration += 1
-        let newAppearance = Appearance(theme: newTheme)
+        let newAppearance = Appearance(theme: newTheme, lineFragmentPadding: lineFragmentPadding)
         guard newAppearance != appearance else { return }
         appearance = newAppearance
         present()

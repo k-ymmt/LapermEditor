@@ -126,6 +126,14 @@ struct CodeBlockPreviewLayout: Equatable {
         /// 上下余白)を下回らず、少なくとも左右の余白と同じ(浮かせた言語名とコピーボタンが最初の行の高さからはみ出す
         /// ぶんの逃げでもある)。
         var verticalPadding: CGFloat
+        /// 本文の左右の余白(箱の端から文字まで)。テキストビューの行の左右パディングと同じにして、Source の箱の中の文字
+        /// (コンテナの左端 + lineFragmentPadding から始まる)と折りたたんだ箱の文字の左端をそろえる(展開しても横にずれない)。
+        var textInset: CGFloat = 5
+
+        init(theme: MarkdownTheme, lineFragmentPadding: CGFloat) {
+            self.init(theme: theme)
+            textInset = max(0, lineFragmentPadding)
+        }
 
         init(theme: MarkdownTheme) {
             background = theme.codeBlockBackgroundColor
@@ -159,6 +167,7 @@ struct CodeBlockPreviewLayout: Equatable {
     /// コピーボタン(ヒット領域。箱座標)
     var buttonFrame: CGRect
 
+    /// 言語名とコピーボタンの右の余白(本文の左右の余白は `Appearance.textInset`)
     static let horizontalPadding: CGFloat = 8
     static let cornerRadius: CGFloat = CodeBlockFragment.cornerRadius
     /// ボタンのヒット領域の一辺。言語名と一緒に右上の帯(本文の最初の行の高さ。本文が無ければこの高さ)の中央に置く。
@@ -181,7 +190,8 @@ struct CodeBlockPreviewLayout: Equatable {
 
     static func make(model: CodeBlockPreviewModel, maxWidth: CGFloat, appearance: Appearance) -> CodeBlockPreviewLayout {
         let width = maxWidth.isFinite && maxWidth > 0 ? maxWidth : fallbackWidth
-        let contentWidth = max(1, width - horizontalPadding * 2)
+        let inset = appearance.textInset
+        let contentWidth = max(1, width - inset * 2)
         let pad = appearance.verticalPadding
         let lineHeight = TextLayout.lineHeight(for: appearance)
         var label: NSAttributedString?
@@ -210,14 +220,14 @@ struct CodeBlockPreviewLayout: Equatable {
         // 帯の下では文字を右上に入れない(本文座標)。高さは実測の行高より 0.5pt 低くして 2 行目には掛けない
         // (交差判定は行のフラグメント矩形と行う)。コントロールの方が高ければ(小さいフォント)そこまで広げ、
         // 数行が短く折り返す代わりに文字とコントロールを重ねない。
-        let headerLeft = max(0, (labelFrame?.minX ?? buttonFrame.minX) - labelGap - horizontalPadding)
+        let headerLeft = max(0, (labelFrame?.minX ?? buttonFrame.minX) - labelGap - inset)
         let exclusionHeight = max(controlsHeight, lineHeight - 0.5)
         let exclusion = CGRect(x: headerLeft, y: 0, width: max(0, contentWidth - headerLeft), height: exclusionHeight)
         let text = TextLayout(
             model: model, width: contentWidth, appearance: appearance, exclusion: model.lines.isEmpty ? nil : exclusion)
         // 帯がその行の幅を使い切ると 1 行目は帯の下から始まる(usedRect の原点が下がる)ので、下端で測る
         let contentHeight = model.lines.isEmpty ? 0 : ceil(text.usedRect.maxY)
-        let contentFrame = CGRect(x: horizontalPadding, y: pad, width: contentWidth, height: contentHeight)
+        let contentFrame = CGRect(x: inset, y: pad, width: contentWidth, height: contentHeight)
         let height = ceil(pad + max(contentHeight, headerHeight) + pad)
         return CodeBlockPreviewLayout(
             model: model, text: text, size: CGSize(width: width, height: height), contentFrame: contentFrame,
