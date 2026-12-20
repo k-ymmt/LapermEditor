@@ -26,7 +26,7 @@ struct ContentView: View {
                 Button {
                     editorProxy.scrollToHeading(at: item.headingLocation)
                 } label: {
-                    Text(item.title)
+                    Text(item.displayTitle)
                         .lineLimit(1)
                         .padding(.leading, CGFloat(item.level - 1) * 12)
                         .frame(maxWidth: .infinity, alignment: .leading)

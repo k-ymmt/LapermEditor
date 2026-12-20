@@ -73,3 +73,44 @@ private func outline(for text: String) -> [OutlineItem] {
     #expect(outline.first(named: "missing") == nil)
     #expect(outline.first(named: " * ") == nil)
 }
+
+@Test func displayTitleLeavesOutTheMarkersLivePreviewHides() {
+    let text = """
+    ## Heading **bold** and *italic*
+    # `code` and ~~gone~~ ###
+    ## See [the docs](https://example.com) and [[Note|alias]] or [[Other#Part]]
+    Setext *title*
+    ===
+    ## #tag stays
+
+    """
+    let items = outline(for: text)
+    #expect(items.map(\.displayTitle) == [
+        "Heading bold and italic",
+        "code and gone",
+        "See the docs and alias or Other#Part",
+        "Setext title",
+        "#tag stays",
+    ])
+    // `title` は書かれたまま(`[[Note#見出し]]` の照合、Link Index の見出しの名前に使う)。
+    #expect(items[0].title == "Heading **bold** and *italic*")
+    #expect(items[3].title == "Setext *title*")
+}
+
+@Test func displayTitleKeepsWhatLivePreviewShows() {
+    let items = outline(for: "# 2 * 3 = 6 \\*literal\\*\n# _\n")
+    #expect(items[0].displayTitle == items[0].title, "a lone `*` and escaped markers are text: \(items[0].displayTitle)")
+    #expect(items[1].displayTitle == "_")
+}
+
+@Test func displayTitleDefaultsToTheTitle() {
+    let item = OutlineItem(level: 1, title: "A **b**", headingRange: NSRange(location: 0, length: 9),
+                           sectionRange: NSRange(location: 0, length: 9), bodyRange: NSRange(location: 9, length: 0))
+    #expect(item.displayTitle == "A **b**")
+}
+
+@Test func titlesKeepTheirInnerSpacesAndDropIdeographicSpacesAtTheEnds() {
+    let items = outline(for: "# 見出し\u{3000}その2\u{3000}\n## a  **b** ##\n")
+    #expect(items.map(\.title) == ["見出し\u{3000}その2", "a  **b**"])
+    #expect(items.map(\.displayTitle) == ["見出し\u{3000}その2", "a  b"])
+}
