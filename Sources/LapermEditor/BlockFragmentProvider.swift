@@ -63,6 +63,10 @@ final class BlockFragmentProvider: NSObject, NSTextLayoutManagerDelegate {
     /// (フラグメント生成と表示用段落の生成)ので、線形探索だと 段落数 × 装飾数 になり
     /// 初回レイアウトが 0.5 秒単位で遅くなる。
     private var sortedDecorations: [Decoration] = []
+
+    /// テスト用: 計画を通さずに装飾を差し替える / 読む。
+    func setDecorationsForTesting(_ decorations: [Decoration]) { self.decorations = decorations }
+    var decorationsForTesting: [Decoration] { decorations }
     private var prefixMaxEnd: [Int] = []
 
     private func rebuildIndex() {
@@ -82,17 +86,25 @@ final class BlockFragmentProvider: NSObject, NSTextLayoutManagerDelegate {
     }
 
     /// didProcessEditing(.editedCharacters)からの座標追従。HighlightPlan.shifted と同じ規約で
-    /// 装飾レンジを平行移動し、編集と交差する装飾は落とす(次の update で再生成される)。
-    /// これを怠ると、装飾より前で長さの変わる編集(ほぼ全キーストローク)のたびに
+    /// 装飾レンジを平行移動する。これを怠ると、装飾より前で長さの変わる編集(ほぼ全キーストローク)のたびに
     /// 旧装飾と新装飾がすべて不一致になり、update が全装飾を無効化してしまう
     /// (10k 行で 1 キーストローク 200ms 超)。
-    func noteEdit(editedRange: NSRange, changeInLength delta: Int) {
+    ///
+    /// 装飾の内側の編集(先頭より後ろから始まり、装飾の行の中で終わる)は装飾を `delta` だけ伸び縮みさせて残す。
+    /// 解析は IME の確定まで待つので、落とすと変換中の段落だけ装飾なしのフラグメントで作り直され、
+    /// その行が箱 / 縦バーの外に描かれる。先頭をまたぐ編集や装飾の後ろの段落へ届く編集はブロックの形が
+    /// 変わり得るので落とす(次の update で再生成される)。改行で終わる装飾の直後への挿入は次の行なので
+    /// 装飾は変わらない。`text` は編集後の文字列で、編集が装飾の終端に届いたときだけ読む。
+    func noteEdit(editedRange: NSRange, changeInLength delta: Int, text: @autoclosure () -> NSString? = nil) {
         guard !decorations.isEmpty else { return }
         let preEditRange = NSRange(
             location: editedRange.location,
             length: max(0, editedRange.length - delta))
         decorations = decorations.compactMap { decoration in
-            if NSMaxRange(decoration.range) <= preEditRange.location {
+            let end = NSMaxRange(decoration.range)
+            if end < preEditRange.location { return decoration }
+            if end == preEditRange.location,
+               preEditRange.length > 0 || !Self.continuesLastLine(of: decoration.range, at: preEditRange.location, text: text) {
                 return decoration
             }
             if decoration.range.location >= NSMaxRange(preEditRange) {
@@ -100,8 +112,42 @@ final class BlockFragmentProvider: NSObject, NSTextLayoutManagerDelegate {
                 moved.range.location += delta
                 return moved
             }
+            if decoration.range.location < preEditRange.location,
+               NSMaxRange(preEditRange) < end
+                || Self.editEndsOnLastLine(
+                    of: decoration.range, editedRange: editedRange, preEditRange: preEditRange, delta: delta, text: text) {
+                var grown = decoration
+                grown.range.length += delta
+                return grown.range.length > 0 ? grown : nil
+            }
             return nil
         }
+    }
+
+    /// 装飾の終端 `location` への挿入が、装飾の最後の行の続きか(装飾が改行以外の文字で終わる)。
+    private static func continuesLastLine(of range: NSRange, at location: Int, text: () -> NSString?) -> Bool {
+        guard range.length > 0, location > 0, let text = text(), location <= text.length else { return false }
+        // 挿入位置の直前の文字は編集前後で同じ
+        return !endsWithLineBreak(NSRange(location: 0, length: location), in: text)
+    }
+
+    /// 装飾の内側から始まり、終端以降に届く編集が、装飾の最後の行の中で終わるか。
+    /// 編集レンジが装飾の終端で止まるか、終端を越えた分が改行 1 つ(装飾が改行以外の文字で終わるとき。
+    /// 改行で終わる装飾の後ろの改行は次の段落)であること。IME の変換(setMarkedText)が報告する編集レンジは、
+    /// 挿入位置から段落末の改行まで広がることがある(表の最後の行や、末尾の改行まで含むインデント型コードブロックの
+    /// 最後の行で変換すると、終端に届くか越える)。
+    private static func editEndsOnLastLine(
+        of range: NSRange, editedRange: NSRange, preEditRange: NSRange, delta: Int, text: () -> NSString?
+    ) -> Bool {
+        let newEnd = NSMaxRange(range) + delta
+        let editEnd = NSMaxRange(editedRange)
+        guard newEnd > range.location, newEnd >= editedRange.location, newEnd <= editEnd else { return false }
+        if newEnd == editEnd { return true }
+        guard let text = text(), editEnd <= text.length,
+              !endsWithLineBreak(NSRange(location: range.location, length: newEnd - range.location), in: text)
+        else { return false }
+        let tail = text.substring(with: NSRange(location: newEnd, length: editEnd - newEnd))
+        return ["\n", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"].contains(tail)
     }
 
     /// 新しい計画から装飾リストを作り直し、変化したレンジのレイアウトを無効化する。

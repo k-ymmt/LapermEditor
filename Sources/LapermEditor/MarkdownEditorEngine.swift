@@ -1402,7 +1402,7 @@ extension MarkdownEditorEngine: NSTextStorageDelegate {
         lineIndex = nil
         highlighter.noteEdit(editedRange: editedRange, changeInLength: delta)
         foldingController.noteEdit(editedRange: editedRange, changeInLength: delta, documentLength: documentLength)
-        fragmentProvider.noteEdit(editedRange: editedRange, changeInLength: delta)
+        fragmentProvider.noteEdit(editedRange: editedRange, changeInLength: delta, text: textStorage.string as NSString)
         livePreview.noteEdit(editedRange: editedRange, changeInLength: delta)
         frontMatter.noteEdit(editedRange: editedRange, changeInLength: delta)
         tables.noteEdit(editedRange: editedRange, changeInLength: delta)

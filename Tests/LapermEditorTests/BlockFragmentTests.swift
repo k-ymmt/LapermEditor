@@ -1011,3 +1011,113 @@ private func isClose(_ color: NSColor, to expected: NSColor, tolerance: CGFloat 
     #expect(isClose(try renderedColor(of: textView, at: below), to: .white))
 }
 #endif
+
+// MARK: - 再パース前の編集(IME 変換中)と装飾
+
+#if os(macOS)
+@MainActor
+private func fragment(containing offset: Int, in textView: MarkdownTextView) -> NSTextLayoutFragment? {
+    let layoutManager = textView.textLayoutManager!
+    let contentManager = layoutManager.textContentManager!
+    return layoutFragments(in: textView).first { fragment in
+        guard let range = fragment.textElement?.elementRange else { return false }
+        let start = contentManager.offset(from: contentManager.documentRange.location, to: range.location)
+        let end = contentManager.offset(from: contentManager.documentRange.location, to: range.endLocation)
+        return start <= offset && offset < end
+    }
+}
+
+@MainActor @Test func composingInsideACodeBlockKeepsTheEditedLineInTheBox() throws {
+    // 解析は IME の確定まで待つ: その間、編集した段落のフラグメントが装飾なしで作り直されると、その行だけ箱の外に描かれる
+    let textView = makeCodeBlockTextView("x\n\n```\nab\ncd\n```\n\nafter")
+    textView.setSelectedRange(NSRange(location: 8, length: 0))
+    textView.setMarkedText("あいう", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(textView.hasMarkedText())
+    #expect(fragment(containing: 8, in: textView) is CodeBlockFragment)
+    // 箱の後ろの段落は箱に入らない
+    #expect(!(fragment(containing: textView.string.utf16.count - 1, in: textView) is CodeBlockFragment))
+    // 確定後の解析でも同じ箱のまま
+    textView.insertText("亜意宇", replacementRange: NSRange(location: NSNotFound, length: 0))
+    textView.highlightNow()
+    #expect(fragment(containing: 8, in: textView) is CodeBlockFragment)
+}
+
+@MainActor @Test func composingAtTheEndOfAnIndentedCodeBlockKeepsTheLineInTheBox() throws {
+    // インデント型の装飾は末尾の改行まで含む。変換の編集レンジはその改行まで広がり、装飾の終端で止まる
+    let textView = makeCodeBlockTextView("x\n\n    ab\n    cd\n\nafter")
+    let lineEnd = ("x\n\n    ab\n    cd" as NSString).length
+    textView.setSelectedRange(NSRange(location: lineEnd, length: 0))
+    textView.setMarkedText("にほn", selectedRange: NSRange(location: 3, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(textView.hasMarkedText())
+    #expect(fragment(containing: lineEnd - 1, in: textView) is CodeBlockFragment)
+    #expect(!(fragment(containing: textView.string.utf16.count - 1, in: textView) is CodeBlockFragment))
+}
+
+@MainActor @Test func composingInsideATableCellKeepsTheRowInTheTableBox() throws {
+    let textView = makeCodeBlockTextView("x\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nafter")
+    let rowStart = ("x\n\n| a | b |\n|---|---|\n" as NSString).length
+    textView.setSelectedRange(NSRange(location: rowStart + 3, length: 0))
+    textView.setMarkedText("あ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(textView.hasMarkedText())
+    #expect(fragment(containing: rowStart, in: textView) is CodeBlockFragment)
+}
+
+@MainActor @Test func typingAtTheEndOfADocumentEndingTableKeepsTheRowInTheBox() throws {
+    // 文書末の表の最後の行の末尾(改行の後ろではない)への入力は表の中
+    let textView = makeCodeBlockTextView("x\n\n| a | b |\n|---|---|\n| 1 | 2 |")
+    let end = textView.string.utf16.count
+    textView.setSelectedRange(NSRange(location: end, length: 0))
+    textView.setMarkedText("x", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(fragment(containing: end - 1, in: textView) is CodeBlockFragment)
+}
+
+@Test @MainActor func decorationsGrowWithEditsInsideAndAreDroppedByEditsAcrossTheirStart() {
+    let provider = BlockFragmentProvider(theme: .default)
+    // "p\n\n```\nab\n```\n\nq": コードブロック 3..<13 と、その後ろの 15..<16 の装飾
+    let text = "p\n\n```\nab\n```\n\nq" as NSString
+    provider.setDecorationsForTesting([
+        Decoration(range: NSRange(location: 3, length: 10), kind: .codeBlock),
+        Decoration(range: NSRange(location: 15, length: 1), kind: .blockquote),
+    ])
+    // 内側への挿入: 伸びる。後ろの装飾は平行移動
+    provider.noteEdit(editedRange: NSRange(location: 8, length: 2), changeInLength: 2, text: text)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 3, length: 12), NSRange(location: 17, length: 1)])
+    // 内側の削除: 縮む
+    provider.noteEdit(editedRange: NSRange(location: 8, length: 0), changeInLength: -2, text: text)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 3, length: 10), NSRange(location: 15, length: 1)])
+    // 先頭への挿入(フェンスの前): 伸ばさず平行移動(従来どおり)
+    provider.noteEdit(editedRange: NSRange(location: 3, length: 1), changeInLength: 1, text: text)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 4, length: 10), NSRange(location: 16, length: 1)])
+    // 先頭をまたぐ削除: 落とす
+    provider.noteEdit(editedRange: NSRange(location: 3, length: 0), changeInLength: -2, text: text)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 14, length: 1)])
+}
+
+@Test @MainActor func anInsertionAfterTheLineBreakThatEndsADecorationIsNotInsideIt() {
+    let provider = BlockFragmentProvider(theme: .default)
+    // 改行で終わる装飾("> a\n")の直後への挿入は次の行: 装飾は伸びない
+    provider.setDecorationsForTesting([Decoration(range: NSRange(location: 0, length: 4), kind: .blockquote)])
+    provider.noteEdit(editedRange: NSRange(location: 4, length: 1), changeInLength: 1, text: "> a\nx" as NSString)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 0, length: 4)])
+    // 改行以外で終わる装飾の末尾への挿入は中
+    provider.setDecorationsForTesting([Decoration(range: NSRange(location: 0, length: 3), kind: .blockquote)])
+    provider.noteEdit(editedRange: NSRange(location: 3, length: 1), changeInLength: 1, text: "> ax" as NSString)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 0, length: 4)])
+}
+
+@Test @MainActor func anEditReportedThroughTheLineBreakAfterADecorationStaysInside() {
+    // IME の変換は挿入位置から段落末の改行までを編集レンジとして報告することがある
+    let provider = BlockFragmentProvider(theme: .default)
+    // "| 1 | 2 |\n\nq" の表 0..<9 の "1" の後ろに "あ": 編集レンジは 3..<11(改行まで)
+    provider.setDecorationsForTesting([
+        Decoration(range: NSRange(location: 0, length: 9), kind: .table),
+        Decoration(range: NSRange(location: 11, length: 1), kind: .blockquote),
+    ])
+    provider.noteEdit(editedRange: NSRange(location: 3, length: 8), changeInLength: 1, text: "| 1あ | 2 |\n\nq" as NSString)
+    #expect(provider.decorationsForTesting.map(\.range) == [NSRange(location: 0, length: 10), NSRange(location: 12, length: 1)])
+    // 次の段落まで届く編集(改行と次の行の文字)は外へ出る
+    provider.setDecorationsForTesting([Decoration(range: NSRange(location: 0, length: 9), kind: .table)])
+    provider.noteEdit(editedRange: NSRange(location: 3, length: 10), changeInLength: 1, text: "| 1あ | 2 |\nxy" as NSString)
+    #expect(provider.decorationsForTesting.isEmpty)
+}
+#endif

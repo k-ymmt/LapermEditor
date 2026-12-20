@@ -203,6 +203,12 @@ TextKit2-based Markdown editor library for macOS (Swift 6, macOS 27+).
     `minimumLineHeight`, no line spacing; `MarkdownEditorEngine.setextUnderlines` passes them to the concealer as
     `collapsing`), and `gutterLine(for:)` gives no number to a fragment under 1pt high. `FoldingController.noteEdit` shifts the outline until the next parse
     (the parse waits for IME commits, and stale positions put gutter chevrons on the wrong line).
+  - Block decorations (`BlockFragmentProvider.noteEdit`) follow edits until the next parse for the same reason: an edit
+    inside a decoration (after its start, ending on its last line) grows or shrinks it by `delta` instead of dropping it,
+    so the paragraph being composed keeps its code block / table box and quote bar. The edited range IME composition
+    reports can run from the insertion point to the paragraph's line break, so an edit that reaches the decoration's end,
+    or goes past it by exactly one line break (decoration not ending in one), still counts as inside. An insertion right
+    after a decoration that ends in a line break is the next line and leaves it unchanged; an edit across its start drops it.
   - Names hosts match against the parser: `WikiLinkReference.canLink(target:heading:isEmbed:)` (runs the real parser on the
     link, so completion candidates never drift from it) and `Sequence<OutlineItem>.first(named:)` /
     `MarkdownEditorProxy.scrollToHeading(named:)` (current outline only; waiting for another document's outline is the host's
